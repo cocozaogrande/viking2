@@ -20,6 +20,7 @@ var hud := Hud.new()
 var menus := Menus.new()
 var touch := TouchControls.new()
 var inputs: Array[PlayerInput] = [PlayerInput.new(), PlayerInput.new()]
+var loaded := false
 var auto_play := false  ## lets a test drive the player's side with the AI
 
 var _names: Array[String] = ["eirik", "torvald"]
@@ -58,6 +59,13 @@ func _ready() -> void:
 		push_error(error)
 		OS.alert(error, "SKJALDBORG")
 		return
+	var curtain := CanvasLayer.new()
+	var black := ColorRect.new()
+	black.color = Look.NIGHT
+	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	curtain.layer = 10
+	curtain.add_child(black)
+	add_child(curtain)
 	add_child(arena)
 	add_child(vfx)
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
@@ -70,7 +78,7 @@ func _ready() -> void:
 		add_child(v)
 		v.setup(duel, id)
 		views.append(v)
-	_seat_crowd()
+	await _seat_crowd()
 	var lines := MeshInstance3D.new()
 	lines.mesh = _debug_mesh
 	var m := StandardMaterial3D.new()
@@ -102,9 +110,15 @@ func _ready() -> void:
 	attract()
 	menus.close()
 	menus.open("title")
+	loaded = true
+	curtain.queue_free()
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.gameReady && window.gameReady()")
 
 
 func _seat_crowd() -> void:
+	if DisplayServer.get_name() == "headless":
+		return  # baking needs a renderer
 	# Two calm poses per warrior are enough once size, place and angle vary.
 	var poses: Array[Dictionary] = []
 	duel.start("eirik", "torvald", BOT, BOT, 0, 1)
@@ -112,10 +126,10 @@ func _seat_crowd() -> void:
 		for i in 2:
 			var v := views[i]
 			v.reset()
-			for t in 90:
-				v.update_view(_fill(duel.fighter(i), i), duel.fighter(1 - i), 1.0 / 30, cheer)
+			_pose_fighter(v, i, cheer)
 			# Baking reads the pose from the renderer, which receives it at the end of the frame.
-			v.skeleton.force_update_all_bone_transforms()
+			await get_tree().process_frame
+			await get_tree().process_frame
 			var parts: Array[Dictionary] = []
 			var home := v.global_transform.affine_inverse()
 			for n: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
@@ -139,6 +153,11 @@ func _seat_crowd() -> void:
 			poses.append({"parts": parts})
 	arena.seat_crowd(poses)
 	arena.apply_quality()
+
+
+func _pose_fighter(v: FighterView, i: int, cheer: bool) -> void:
+	for t in 90:
+		v.update_view(_fill(duel.fighter(i), i), duel.fighter(1 - i), 1.0 / 30, cheer)
 
 
 func _apply_settings() -> void:
@@ -247,6 +266,8 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if not loaded:
+		return
 	Device.feed(event)
 	if menus.is_open():
 		return
@@ -299,7 +320,7 @@ func _read_state() -> void:
 
 
 func _process(real_dt: float) -> void:
-	if views.is_empty():
+	if not loaded:
 		return
 	var dt := minf(real_dt, 0.1)
 	_watch_performance(real_dt)
@@ -399,8 +420,8 @@ func _finish(winner: int) -> void:
 		title = tr("WINS").format([tr(_names[winner])])
 	var color := Look.OCHRE if winner == 0 or mode in ["versus", "watch"] else Look.BLOOD.lightened(0.15)
 	menus.show_result({"title": title, "color": color, "rows": [
-		["R_TIME", "%d:%02d" % [int(_clock) / 60, int(_clock) % 60]], ["R_HITS", s.hits], ["R_PARRIES", s.parries],
-		["R_DAMAGE", roundi(s.damage)], ["R_COMBO", s.combo]]})
+		["R_TIME", "%d:%02d" % [int(_clock) / 60, int(_clock) % 60]], ["R_HITS", int(s.hits)], ["R_PARRIES", int(s.parries)],
+		["R_DAMAGE", roundi(s.damage)], ["R_COMBO", int(s.combo)]]})
 
 
 # ---- events
@@ -695,12 +716,14 @@ func _camera(dt: float, speed: float, frozen: bool, status: Dictionary) -> void:
 		var s: Dictionary = _state[_exec.actor]
 		if s.state != "Execution":
 			_exec = {}
+			hud.want = 1.0
 		elif Settings.values.cinematic:
 			var shot := _execution_shot(s.frame, views[_exec.actor], views[1 - _exec.actor])
 			at = shot[0]
 			look = shot[1]
 			fov = shot[2]
 			roll = 0.0
+			hud.want = 0.0
 	elif _ender > 0.0:
 		_ender -= dt
 		_shot_blend = minf(1.0, _shot_blend + dt * 7.0)
@@ -728,7 +751,7 @@ func _execution_shot(f: float, a: FighterView, v: FighterView) -> Array:
 	match int(_exec.shot):
 		0:  # slow arc from the side, closing in
 			var ang := lerpf(-0.5, 0.45, t)
-			return [mid + (side * cos(ang) + ahead * sin(ang)) * lerpf(2.7, 2.0, hit) + Vector3(0, lerpf(1.15, 0.8, t), 0), mid + Vector3(0, 1.15, 0), 56.0]
+			return [mid + (side * cos(ang) + ahead * sin(ang)) * lerpf(3.3, 2.6, hit) + Vector3(0, lerpf(1.25, 0.85, t), 0), mid + Vector3(0, 1.2, 0), 56.0]
 		1:  # over the victim's shoulder, then low and wide for the blow
 			if f < 80.0:
 				return [v.position + ahead * 0.95 + side * 0.55 + Vector3(0, 1.55, 0), a.head_position, lerpf(56.0, 46.0, f / 80.0)]

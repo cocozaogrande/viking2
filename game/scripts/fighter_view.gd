@@ -34,6 +34,7 @@ var _last_state := ""
 var _last_swing := -1
 var _blend := 0.0
 var _phase := 0.0
+var _planted := 1.0
 var _feet: Array[Foot] = [Foot.new(), Foot.new()]
 var _flinch := Vector3.ZERO
 var _flinch_speed := Vector3.ZERO
@@ -624,6 +625,7 @@ func _execution(p: Pose, s: Dictionary) -> void:
 # ---- feet
 
 func _step_feet(p: Pose, s: Dictionary, dt: float) -> Array[Vector3]:
+	_planted = p.planted
 	var vel: Vector3 = s.vel + s.push * 0.6
 	var state: String = s.state
 	if state == "Charge" and s.frame > 7.0:
@@ -680,6 +682,16 @@ func _step_feet(p: Pose, s: Dictionary, dt: float) -> Array[Vector3]:
 		local.y = -position.y * p.planted + f.lifted
 		out.append(Vector3(home[i]).lerp(local, p.planted))
 	return out
+
+
+## For tests: whether a foot carries weight, and where its bone is.
+func foot_planted(i: int) -> bool:
+	return _feet[i].t >= 1.0 and _planted > 0.99
+
+
+func foot_world(i: int) -> Vector3:
+	var bone := skeleton.find_bone("foot.L" if i == 0 else "foot.R")
+	return skeleton.global_transform * skeleton.get_bone_global_pose(bone).origin
 
 
 # ---- skeleton

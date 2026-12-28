@@ -23,8 +23,6 @@ func _enter_tree() -> void:
 			if typeof(v) == typeof(DEFAULTS[key]):
 				values[key] = v
 	else:
-		if not OS.get_locale().begins_with("pt"):
-			values.language = "en_US" if OS.get_locale().begins_with("en") else "pt_BR"
 		if OS.has_feature("web_android") or OS.has_feature("web_ios"):
 			values.quality = 0
 			values.simple = true

@@ -103,7 +103,12 @@ func _show() -> void:
 
 func _focus(first: Control) -> void:
 	if first:
-		first.grab_focus.call_deferred()
+		_grab.call_deferred(first)
+
+
+func _grab(c: Variant) -> void:
+	if is_instance_valid(c) and c.is_inside_tree() and not c.is_queued_for_deletion():
+		c.grab_focus()
 
 
 func _shade(left: bool) -> void:
@@ -176,7 +181,9 @@ func _button(parent: Control, text: String, action: Callable, align := HORIZONTA
 		Sfx.ui("ui_ok")
 		action.call())
 	b.focus_entered.connect(func() -> void: Sfx.ui("ui_move"))
-	b.mouse_entered.connect(func() -> void: b.grab_focus())
+	b.mouse_entered.connect(func() -> void:
+		if not b.disabled:
+			b.grab_focus())
 	parent.add_child(b)
 	return b
 

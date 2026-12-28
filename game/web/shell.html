@@ -31,12 +31,14 @@ const engine = new Engine(config);
 const status = document.getElementById('status'), fill = document.getElementById('fill'), note = document.getElementById('note');
 const fail = (e) => { console.error(e); status.style.display = 'flex'; note.textContent = 'Não foi possível abrir o jogo.\n' + (e.message || e); };
 document.getElementById('canvas').addEventListener('contextmenu', (e) => e.preventDefault());
+// The game calls this once the arena is built and drawn.
+window.gameReady = () => { status.style.display = 'none'; };
 const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
 if (missing.length) {
 	fail('Recursos ausentes neste navegador:\n' + missing.join('\n'));
 } else {
 	engine.startGame({ onProgress(done, total) { if (total > 0) { fill.style.width = (done / total * 100) + '%'; if (done >= total) note.textContent = 'Preparando a arena…'; } } })
-		.then(() => { status.style.display = 'none'; }, fail);
+		.catch(fail);
 }
 </script>
 </body>

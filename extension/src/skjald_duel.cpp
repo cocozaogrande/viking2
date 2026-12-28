@@ -68,6 +68,9 @@ void SkjaldDuel::refill() {
         f.shield = gd_.weapons[int(f.weapon)].shield ? gd_.rules.shieldMax : 0;
         f.legDamage = f.armDamage = 0;
     }
+    // Practice starts with a full fury bar, so executions and berserk can be tried at any time.
+    for (int i = 0; i < 2; ++i)
+        if (controller_[i] == HUMAN && world_.f[i].berserk <= 0) world_.f[i].fury = gd_.rules.furyMax;
 }
 
 void SkjaldDuel::tick() {

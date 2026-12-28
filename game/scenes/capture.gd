@@ -1,6 +1,6 @@
 extends Node
 ## Plays the real game with the AI on both sides and saves chosen moments, for review.
-## usage: godot --path game --fixed-fps 60 scenes/capture.tscn -- <out dir> <warrior> <quality> <seed> <frame,...|menu:screen,...>
+## usage: godot --path game --fixed-fps 60 scenes/capture.tscn -- <out dir> <warrior> <quality> <seed> <frame,...|menu:screen,...|exec:shot>
 ## Drawing stays off between captures. That needs --fixed-fps.
 
 var game: Node3D
@@ -28,6 +28,8 @@ func _shot(path: String) -> void:
 
 
 func _run(out: String, warrior: String, list: String) -> void:
+	while not game.loaded:
+		await get_tree().process_frame
 	RenderingServer.render_loop_enabled = false
 	if list.begins_with("menu:"):
 		for screen in list.trim_prefix("menu:").split(","):
@@ -38,6 +40,28 @@ func _run(out: String, warrior: String, list: String) -> void:
 			for i in 20:
 				await get_tree().process_frame
 			await _shot("%s/%s.png" % [out, screen])
+	elif list.begins_with("exec:"):
+		# Waits for an execution, films it with the chosen shot, then the end of the round and the results.
+		Settings.values.rounds = 1
+		for attempt in 12:
+			game.begin("duel", warrior)
+			while game._exec.is_empty() and game.phase != game.Phase.RESULT:
+				await get_tree().process_frame
+			if not game._exec.is_empty():
+				break
+		game._exec.shot = int(list.trim_prefix("exec:"))
+		for f in [30, 60, 90, 100, 130, 160]:
+			while not game._exec.is_empty() and game._state[game._exec.actor].frame < f:
+				await get_tree().process_frame
+			await _shot("%s/%05d.png" % [out, f])
+		for i in 170:
+			await get_tree().process_frame
+		await _shot(out + "/10000.png")
+		while game.phase != game.Phase.RESULT:
+			await get_tree().process_frame
+		for i in 60:
+			await get_tree().process_frame
+		await _shot(out + "/10001.png")
 	else:
 		game.begin("duel", warrior)
 		var frame := 0
