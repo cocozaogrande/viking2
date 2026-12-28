@@ -22,7 +22,7 @@ Vec3 project(const CameraPose& cam, Vec3 p, float aspect);
 struct CameraTuning {
     float focus = 0.55f, focusUp = 0.3f, chest = 1.3f;
     float sideFar = 18, sideNear = 32;
-    float boomBase = 3.2f, boomPer = 0.55f, boomMin = 3.5f, boomMax = 9.0f;
+    float boomBase = 3.7f, boomPer = 0.55f, boomMin = 4.0f, boomMax = 9.0f;
     float fovNear = 60, fovFar = 74, fovMax = 80;
     float pitchNear = 8, pitchFar = 13, pitchTight = 48;
     float posHalf = 0.08f, rotHalf = 0.10f, outHalf = 0.06f, inHalf = 0.25f;

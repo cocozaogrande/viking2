@@ -1,0 +1,192 @@
+class_name Hud
+extends Control
+## Everything drawn over the fight: bars, callouts, prompts and round marks.
+
+var names: Array[String] = ["eirik", "torvald"]
+var wins := [0, 0]
+var goal := 2
+var fighters: Array = []
+var shown := 0.0
+var want := 0.0
+var danger := [0.0, 0.0]
+var danger_at := [Vector2.ZERO, Vector2.ZERO]
+var prompt := ""
+var help := ""
+var debug_text := ""
+var _ghost := [100.0, 100.0]
+var _ghost_wait := [0.0, 0.0]
+var _hp := [100.0, 100.0]
+var _calls: Array[Dictionary] = []
+var _banner := ""
+var _banner_sub := ""
+var _banner_time := 0.0
+var _banner_total := 1.0
+var _combo := [0, 0]
+var _combo_time := [0.0, 0.0]
+var _time := 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+
+
+func reset() -> void:
+	_ghost = [100.0, 100.0]
+	_hp = [100.0, 100.0]
+	_calls.clear()
+	danger = [0.0, 0.0]
+	_combo = [0, 0]
+
+
+func call_out(key: String, side: int, color := Look.BONE) -> void:
+	_calls = _calls.filter(func(c: Dictionary) -> bool: return c.side != side)
+	_calls.append({"text": tr(key), "side": side, "time": 1.0, "color": color})
+
+
+func banner(text: String, sub := "", sec := 1.6) -> void:
+	_banner = text
+	_banner_sub = sub
+	_banner_time = sec
+	_banner_total = sec
+
+
+func combo(side: int, n: int) -> void:
+	_combo[side] = n
+	_combo_time[side] = 1.1
+
+
+func update_hud(dt: float) -> void:
+	_time += dt
+	shown = move_toward(shown, want, dt * 3.0)
+	_banner_time -= dt
+	for c in _calls:
+		c.time -= dt
+	_calls = _calls.filter(func(c: Dictionary) -> bool: return c.time > 0.0)
+	for i in fighters.size():
+		danger[i] = maxf(0.0, danger[i] - dt)
+		_combo_time[i] = maxf(0.0, _combo_time[i] - dt)
+		var hp: float = fighters[i].hp
+		if hp < _hp[i] - 0.01:
+			_ghost_wait[i] = 0.55
+		_hp[i] = hp
+		_ghost_wait[i] -= dt
+		if _ghost_wait[i] <= 0.0 or _ghost[i] < hp:
+			_ghost[i] = move_toward(_ghost[i], hp, dt * 55.0)
+	queue_redraw()
+
+
+func _text(font: Font, at: Vector2, s: String, size_: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_).x
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		at.x -= w / 2.0
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		at.x -= w
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, 6, Color(Look.NIGHT, color.a * 0.75))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, color)
+
+
+func _bar(x: float, y: float, w: float, h: float, value: float, color: Color, flip: bool, alpha: float, ghost := -1.0) -> void:
+	var slant := h * 0.7
+	var part := func(v: float, c: Color) -> void:
+		var ww := w * clampf(v, 0.0, 1.0)
+		if ww < 1.0:
+			return
+		var x0 := x if not flip else x + w - ww
+		var s := slant if not flip else -slant
+		draw_colored_polygon(PackedVector2Array([Vector2(x0, y), Vector2(x0 + ww, y), Vector2(x0 + ww - s, y + h), Vector2(x0 - s, y + h)]), c)
+	part.call(1.0, Color(Look.NIGHT, 0.72 * alpha))
+	if ghost >= 0.0:
+		part.call(ghost, Color(0.95, 0.85, 0.65, 0.8 * alpha))
+	part.call(value, Color(color, alpha))
+
+
+func _draw() -> void:
+	var w := size.x
+	var h := size.y
+	if fighters.size() == 2 and shown > 0.01:
+		_draw_fighter(0, 34.0, false)
+		_draw_fighter(1, w - 34.0, true)
+		if prompt:
+			var pulse := 0.75 + 0.25 * sin(_time * 9.0)
+			_text(Look.bold, Vector2(w / 2, h - 92), prompt, 26, Color(Look.OCHRE, shown * pulse), HORIZONTAL_ALIGNMENT_CENTER)
+		if help:
+			_text(Look.text, Vector2(w / 2, h - 26), help, 18, Color(Look.BONE, shown * 0.75), HORIZONTAL_ALIGNMENT_CENTER)
+	for i in 2:
+		if danger[i] > 0.0:
+			var k: float = clampf(danger[i] / 0.25, 0.0, 1.0)
+			var c := Color(1.0, 0.16, 0.08, k)
+			var p: Vector2 = danger_at[i]
+			for a in 4:
+				var d := Vector2.from_angle(a * PI / 2 + 0.785)
+				var n := Vector2(-d.y, d.x)
+				draw_colored_polygon(PackedVector2Array([p + d * 64, p + n * 5, p - n * 5]), c)
+			draw_circle(p, 9, Color(1, 0.85, 0.7, k))
+	if _banner_time > 0.0:
+		var t := _banner_total - _banner_time
+		var a := clampf(t / 0.18, 0, 1) * clampf(_banner_time / 0.35, 0, 1)
+		var y := h * 0.36
+		draw_rect(Rect2(0, y - 66, w, 104 if _banner_sub.is_empty() else 134), Color(Look.NIGHT, 0.5 * a))
+		_text(Look.title, Vector2(w / 2, y + 12), _banner, 68, Color(Look.BONE, a), HORIZONTAL_ALIGNMENT_CENTER)
+		if _banner_sub:
+			_text(Look.text, Vector2(w / 2, y + 50), _banner_sub, 26, Color(Look.OCHRE, a), HORIZONTAL_ALIGNMENT_CENTER)
+	if debug_text:
+		var y := 150.0
+		for line in debug_text.split("\n"):
+			_text(Look.text, Vector2(30, y), line, 17, Look.BONE)
+			y += 21
+
+
+func _draw_fighter(i: int, x: float, flip: bool) -> void:
+	var f: Dictionary = fighters[i]
+	var a := shown
+	var w := minf(440.0, size.x * 0.36)
+	var x0 := x if not flip else x - w
+	var hp: float = f.hp / 100.0
+	var low := hp < 0.25
+	var color := Look.TEAM[names[i]] as Color
+	if low:
+		color = color.lerp(Color(1.0, 0.35, 0.25), 0.5 + 0.5 * sin(_time * 8.0))
+	var align := HORIZONTAL_ALIGNMENT_RIGHT if flip else HORIZONTAL_ALIGNMENT_LEFT
+	_text(Look.title, Vector2(x, 44), tr(names[i]), 27, Color(Look.BONE, a), align)
+	_bar(x0, 54, w, 17, hp, color, flip, a, _ghost[i] / 100.0)
+	var stamina := Color(0.86, 0.80, 0.58) if not f.winded else Color(0.55, 0.52, 0.48).lerp(Look.BLOOD, 0.5 + 0.5 * sin(_time * 10.0))
+	_bar(x0 + (0.0 if not flip else w * 0.3), 75, w * 0.7, 7, f.stamina / 100.0, stamina, flip, a)
+	var fury: float = f.fury / 100.0
+	var rage := Look.BLOOD if fury < 1.0 else Look.BLOOD.lerp(Color(1.0, 0.5, 0.15), 0.5 + 0.5 * sin(_time * 7.0))
+	if f.berserk > 0:
+		fury = f.berserk / 600.0
+		rage = Color(1.0, 0.42, 0.12)
+	_bar(x0 + (0.0 if not flip else w * 0.45), 86, w * 0.55, 6, fury, rage, flip, a)
+	for k in 3:  # instinct marks
+		var px := (x0 + w * 0.76 + k * 22.0) if not flip else (x0 + w * 0.24 - k * 22.0)
+		var p := Vector2(px, 85)
+		var pts := PackedVector2Array([p + Vector2(0, -8), p + Vector2(6, 0), p + Vector2(0, 8), p + Vector2(-6, 0)])
+		draw_colored_polygon(pts, Color(Look.STEEL if k < f.instinct else Look.NIGHT, a * (1.0 if k < f.instinct else 0.6)))
+	if names[i] == "eirik" and f.shield > 0.0:
+		_bar(x0 + (0.0 if not flip else w * 0.7), 96, w * 0.3, 4, f.shield / 100.0, Color(0.62, 0.47, 0.30), flip, a)
+	for k in goal:  # rounds won
+		var c := Vector2(x0 + w + 26.0 + k * 24.0, 62) if not flip else Vector2(x0 - 26.0 - k * 24.0, 62)
+		draw_circle(c, 9, Color(Look.NIGHT, 0.75 * a))
+		draw_arc(c, 8, 0, TAU, 24, Color(Look.OCHRE, a), 1.5, true)
+		if k < wins[i]:
+			draw_circle(c, 5.5, Color(Look.OCHRE, a))
+	# Posture grows from the middle, low on the screen, close to where the eyes are.
+	var posture: float = f.posture / 100.0
+	if posture > 0.02 or f.broken:
+		var pw := minf(250.0, size.x * 0.2)
+		var px := size.x / 2.0 - 8.0 - pw if not flip else size.x / 2.0 + 8.0
+		var hot := Color(0.95, 0.78, 0.32).lerp(Color(1.0, 0.25, 0.1), smoothstep(0.5, 1.0, posture))
+		if f.broken:
+			posture = 1.0
+			hot = Color(1, 0.3, 0.12).lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 22.0))
+		_bar(px, size.y - 64, pw, 8, posture, hot, not flip, a)
+	for c in _calls:
+		if c.side == i:
+			var k: float = c.time
+			var at := Vector2(x, 134) + Vector2((1.0 - minf(1.0, (1.0 - k) * 8.0)) * (-40.0 if not flip else 40.0), 0)
+			_text(Look.bold, at, c.text, 28, Color(c.color, a * clampf(k * 4.0, 0, 1)), align)
+	if _combo_time[i] > 0.0 and _combo[i] > 1:
+		_text(Look.title, Vector2(x, 184), "%d" % _combo[i], 46, Color(Look.OCHRE, a * minf(1.0, _combo_time[i] * 3.0)), align)
+		var nx := x + (46.0 if not flip else -46.0)
+		_text(Look.text, Vector2(nx, 182), tr("HITS"), 22, Color(Look.BONE, a * minf(1.0, _combo_time[i] * 3.0)), align)

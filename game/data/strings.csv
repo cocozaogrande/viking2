@@ -1,0 +1,145 @@
+key,pt_BR,en_US
+TITLE,SKJALDBORG,SKJALDBORG
+SUBTITLE,A MURALHA DE ESCUDOS,THE SHIELD WALL
+PRESS,Toque ou pressione qualquer botão,Touch or press any button
+MENU_DUEL,Duelo,Duel
+MENU_VERSUS,Dois jogadores,Two players
+MENU_TRAINING,Treino,Training
+MENU_WATCH,Assistir,Watch
+MENU_MOVES,Golpes,Move list
+MENU_OPTIONS,Opções,Options
+MENU_CREDITS,Créditos,Credits
+MENU_QUIT,Sair,Quit
+BACK,Voltar,Back
+FIGHT,Lutar,Fight
+CHOOSE,Escolha seu guerreiro,Choose your warrior
+DIFFICULTY,Dificuldade,Difficulty
+ROUNDS,Vitórias para vencer,Rounds to win
+aprendiz,Aprendiz,Apprentice
+guerreiro,Guerreiro,Warrior
+veterano,Veterano,Veteran
+lendario,Lendário,Legendary
+eirik,Eirik,Eirik
+torvald,Torvald,Torvald
+eirik_title,Huscarl de espada e escudo,Huscarl with sword and shield
+torvald_title,Machado dinamarquês,Dane axe
+eirik_text,Paciente. Defende com o escudo e responde no momento certo. Golpes rápidos e alcance curto.,Patient. Guards behind the shield and answers at the right moment. Fast blows with short reach.
+torvald_text,Lento e brutal. Alcance longo e golpes que quebram a guarda. Cada erro custa caro.,Slow and brutal. Long reach and blows that break the guard. Every mistake is costly.
+PAUSE,Pausa,Paused
+RESUME,Continuar,Resume
+RESTART,Recomeçar,Restart
+TO_MENU,Menu principal,Main menu
+REMATCH,Revanche,Rematch
+SWITCH,Trocar guerreiro,Change warrior
+VICTORY,VITÓRIA,VICTORY
+DEFEAT,DERROTA,DEFEAT
+WINS,{0} vence,{0} wins
+ROUND,Combate {0},Round {0}
+BEGIN,LUTEM!,FIGHT!
+R_HITS,Golpes certeiros,Hits landed
+R_PARRIES,Defesas perfeitas,Parries
+R_DAMAGE,Dano causado,Damage dealt
+R_COMBO,Maior sequência,Longest combo
+R_TIME,Tempo,Time
+MSG_PARRY,DEFESA PERFEITA,PARRY
+MSG_BREAK,GUARDA QUEBRADA,GUARD BROKEN
+MSG_DODGE,ESQUIVA PERFEITA,PERFECT DODGE
+MSG_COUNTER,CONTRA-ATAQUE,COUNTER
+MSG_SHIELD,ESCUDO PARTIDO,SHIELD SPLINTERED
+MSG_BERSERK,FÚRIA BERSERK,BERSERK
+MSG_WINDED,SEM FÔLEGO,WINDED
+MSG_EXHAUST,EXAUSTO,EXHAUSTED
+MSG_UNBLOCKABLE,NÃO BLOQUEIE!,DON'T BLOCK!
+MSG_SPLAT,CONTRA A CERCA,INTO THE FENCE
+MSG_FEINT,FINTA,FEINT
+HITS,golpes,hits
+P_EXECUTE,EXECUTAR,EXECUTE
+P_BERSERK,FÚRIA PRONTA,RAGE READY
+P_SKIP,Pular,Skip
+O_LANGUAGE,Idioma,Language
+O_QUALITY,Qualidade gráfica,Graphics quality
+Q_LOW,Baixa,Low
+Q_MEDIUM,Média,Medium
+Q_HIGH,Alta,High
+Q_ULTRA,Ultra,Ultra
+O_CONTROLS,Controles,Controls
+C_SIMPLE,Simples,Simple
+C_NORMAL,Normal,Normal
+O_SHAKE,Tremor da câmera,Camera shake
+O_BLUR,Borrão de velocidade,Speed blur
+O_CINE,Cortes cinematográficos,Cinematic cuts
+O_FOV,Campo de visão,Field of view
+O_BLOOD,Sangue,Blood
+O_MASTER,Volume geral,Master volume
+O_MUSIC,Música,Music
+O_SFX,Efeitos,Effects
+O_TOUCH,Controles na tela,On-screen controls
+AUTO,Automático,Automatic
+ON,Ligado,On
+OFF,Desligado,Off
+A_LIGHT,Golpe leve,Light attack
+A_HEAVY,Golpe pesado,Heavy attack
+A_BLOCK,Bloquear (toque: defesa perfeita),Block (tap: parry)
+A_DODGE,Esquivar,Dodge
+A_JUMP,Saltar,Jump
+A_CHARGE,Investida,Charge
+A_KICK,Chute,Kick
+A_GRAB,Agarrar,Grab
+A_EXEC,Executar ou fúria,Execute or rage
+A_BREATH,Recuperar fôlego,Catch breath
+A_SPRINT,Correr,Sprint
+A_MOVE,Mover,Move
+T_LIGHT,LEVE,LIGHT
+T_HEAVY,PESADO,HEAVY
+T_BLOCK,DEFESA,GUARD
+T_DODGE,ESQUIVA,DODGE
+T_JUMP,PULO,JUMP
+T_CHARGE,INVESTIDA,CHARGE
+T_KICK,CHUTE,KICK
+T_GRAB,AGARRAR,GRAB
+T_EXEC,FÚRIA,RAGE
+T_BREATH,FÔLEGO,BREATH
+ML_CHAIN,Sequência leve,Light chain
+ML_FORWARD,Avançar + leve,Forward + light
+ML_BACK,Recuar + leve,Back + light
+ML_SIDE,Lado + leve,Side + light
+ML_HEAVY,Pesado,Heavy
+ML_HOLD,Segurar pesado,Hold heavy
+ML_FHEAVY,Avançar + pesado,Forward + heavy
+ML_BHEAVY,Recuar + pesado,Back + heavy
+ML_RUN,Correndo + golpe,Running + attack
+ML_JUMP,Saltando + golpe,Jumping + attack
+ML_RIPOSTE,Leve após defesa perfeita,Light after a parry
+ML_KICK,Chute (quebra a guarda),Kick (opens the guard)
+ML_GRAB,Agarrão (vence o bloqueio),Grab (beats a block)
+ML_FEINT,Bloquear durante um golpe pesado cancela o golpe (finta),Blocking during a heavy attack cancels it (feint)
+TIP_1,Toque em defender no instante do golpe para abrir a guarda do inimigo.,Tap guard at the moment of impact to open the enemy's guard.
+TIP_2,Brilho vermelho na arma: não bloqueie. Esquive.,Red glint on the weapon: don't block. Dodge.
+TIP_3,Chute quem só se defende. Agarre quem não solta o escudo.,Kick those who only guard. Grab those who never lower the shield.
+TIP_4,Sem fôlego você fica lento. Afaste-se e respire.,Out of breath you are slow. Step away and breathe.
+TIP_5,Com a guarda do inimigo quebrada e a fúria cheia use a execução.,With the enemy's guard broken and full rage use the execution.
+TR_DUMMY,Boneco,Dummy
+TR_STAND,Parado,Standing
+TR_BLOCK,Defendendo,Guarding
+TR_ATTACK,Atacando,Attacking
+TR_AI,Lutando,Fighting
+TR_REFILL,Vida infinita,Endless health
+TR_HELP,F1 caixas de acerto   F2 câmera lenta   F3 quadro a quadro   F4 estados,F1 hitboxes   F2 slow motion   F3 frame step   F4 states
+NEED_PAD,Conecte um controle para o segundo jogador,Connect a gamepad for the second player
+CR_TEXT,"SKJALDBORG
+
+Código, animação, texturas, sons e música feitos para este jogo.
+
+Corpos: malha base do MakeHuman (CC0)
+Motor: Godot Engine (licença MIT)
+Letras: Metamorphous e Alegreya Sans (licença OFL)
+
+Vozes provisórias, geradas por síntese.","SKJALDBORG
+
+Code, animation, textures, sounds and music made for this game.
+
+Bodies: MakeHuman base mesh (CC0)
+Engine: Godot Engine (MIT licence)
+Fonts: Metamorphous and Alegreya Sans (OFL licence)
+
+Placeholder voices, made by synthesis."

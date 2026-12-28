@@ -66,9 +66,9 @@ def tube(path, radius, sides=10, uv_scale=(1, 1)):
     t = np.gradient(path, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None] + 1e-9
     ref = np.array([0, 0, 1.0]) if abs(t[0][2]) < 0.9 else np.array([1.0, 0, 0])
-    rows = []
+    rows, x = [], np.cross(ref, t[0])
     for p, d, r in zip(path, t, radius):
-        x = np.cross(ref, d)
+        x = x - d * (x @ d)  # carry the frame along, so it never flips
         x /= np.linalg.norm(x)
         y = np.cross(d, x)
         a = np.linspace(0, 2 * np.pi, sides, endpoint=False)
