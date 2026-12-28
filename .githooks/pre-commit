@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Formats are checked, then the core is built and tested.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run -Werror
+cmake -S . -B build -G Ninja >/dev/null
+cmake --build build >/dev/null
+ctest --test-dir build --output-on-failure >/dev/null

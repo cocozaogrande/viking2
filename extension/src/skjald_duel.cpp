@@ -151,10 +151,13 @@ Dictionary SkjaldDuel::status() const {
 }
 
 Array SkjaldDuel::take_events() {
-    static const char* names[] = {"swing", "hit", "block", "parry", "counter", "perfect_dodge", "posture_break",
-                                  "shield_break", "wall_bounce", "wall_splat", "charge", "dodge", "feint", "jump", "land",
-                                  "grab_start", "grab_break", "throw", "execution", "execution_contact", "berserk",
-                                  "exhausted", "winded", "absorb", "unblockable", "death", "step"};
+    static const char* names[] = {"swing",       "hit",           "block",         "parry",
+                                  "counter",     "perfect_dodge", "posture_break", "shield_break",
+                                  "wall_bounce", "wall_splat",    "charge",        "dodge",
+                                  "feint",       "jump",          "land",          "grab_start",
+                                  "grab_break",  "throw",         "execution",     "execution_contact",
+                                  "berserk",     "exhausted",     "winded",        "absorb",
+                                  "unblockable", "death",         "step"};
     Array out;
     for (const skj::Event& e : events_) {
         Dictionary d;
@@ -175,7 +178,8 @@ Dictionary SkjaldDuel::move_info(int index) const {
     Dictionary d;
     if (index < 0 || index >= int(gd_.moves.size())) return d;
     static const char* classes[] = {"light", "heavy", "kick", "grab", "counter", "riposte"};
-    static const char* slots[] = {"L1", "L2", "L3", "FL", "BL", "SL", "NH", "HH", "FH", "BH", "RL", "RH", "JL", "JH", "RIPOSTE", "KICK", "GRAB", "RISE"};
+    static const char* slots[] = {"L1", "L2", "L3", "FL", "BL", "SL",      "NH",   "HH",   "FH",
+                                  "BH", "RL", "RH", "JL", "JH", "RIPOSTE", "KICK", "GRAB", "RISE"};
     static const char* types[] = {"cut", "pierce", "blunt"};
     const skj::Move& m = gd_.moves[index];
     d["id"] = String(m.id.c_str());
@@ -226,7 +230,8 @@ Dictionary SkjaldDuel::camera(int player, double dt, double aspect) {
     static const OpenField field;
     float a = stepper_.alpha();
     auto at = [&](int i) { return skj::lerp(previous_.f[i].pos, world_.f[i].pos, a); };
-    skj::CameraPose c = camera_.update(at(player), at(1 - player), field, float(aspect), float(dt), world_.hitStop > 0);
+    skj::CameraPose c =
+        camera_.update(at(player), at(1 - player), field, float(aspect), float(dt), world_.hitStop > 0);
     Dictionary d;
     d["pos"] = gv(c.pos);
     d["look"] = gv(c.look);
@@ -237,7 +242,8 @@ Dictionary SkjaldDuel::camera(int player, double dt, double aspect) {
 
 double SkjaldDuel::rule(const String& name) const {
     std::string n = text(name);
-#define X(field) if (n == #field) return gd_.rules.field;
+#define X(field) \
+    if (n == #field) return gd_.rules.field;
     SKJ_RULES(X)
 #undef X
     ERR_FAIL_V_MSG(0, "unknown rule " + name);
@@ -251,8 +257,10 @@ PackedStringArray SkjaldDuel::difficulties() const {
 
 void SkjaldDuel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("load_data", "dir"), &SkjaldDuel::load_data);
-    ClassDB::bind_method(D_METHOD("start", "a", "b", "controller_a", "controller_b", "difficulty", "seed"), &SkjaldDuel::start);
-    ClassDB::bind_method(D_METHOD("set_input", "player", "stick", "buttons", "simple"), &SkjaldDuel::set_input);
+    ClassDB::bind_method(D_METHOD("start", "a", "b", "controller_a", "controller_b", "difficulty", "seed"),
+                         &SkjaldDuel::start);
+    ClassDB::bind_method(D_METHOD("set_input", "player", "stick", "buttons", "simple"),
+                         &SkjaldDuel::set_input);
     ClassDB::bind_method(D_METHOD("set_dummy", "buttons"), &SkjaldDuel::set_dummy);
     ClassDB::bind_method(D_METHOD("refill"), &SkjaldDuel::refill);
     ClassDB::bind_method(D_METHOD("advance", "dt", "time_scale"), &SkjaldDuel::advance);

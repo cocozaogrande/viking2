@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        sanitize: ["OFF", "ON"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format
+      - run: git ls-files '*.cpp' '*.h' | xargs clang-format --dry-run -Werror
+      - run: cmake -S . -B build -G Ninja -DSKJ_SANITIZE=${{ matrix.sanitize }}
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - if: matrix.sanitize == 'OFF'
+        run: ./build/bot_soak --duels 12000 --check

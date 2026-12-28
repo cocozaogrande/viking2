@@ -18,8 +18,8 @@ class SkjaldDuel : public godot::RefCounted {
     enum Controller { HUMAN, BOT, DUMMY };
 
     godot::String load_data(const godot::String& dir);
-    bool start(const godot::String& a, const godot::String& b, int controller_a, int controller_b, int difficulty,
-               int64_t seed);
+    bool start(const godot::String& a, const godot::String& b, int controller_a, int controller_b,
+               int difficulty, int64_t seed);
     void set_input(int player, godot::Vector2 stick, int buttons, bool simple);
     void set_dummy(int buttons) { dummy_ = static_cast<uint16_t>(buttons); }
     void refill();
@@ -35,7 +35,9 @@ class SkjaldDuel : public godot::RefCounted {
     godot::PackedVector3Array blade_path(int index, float u) const;
     godot::PackedVector3Array debug_hurtboxes(int i) const;
     godot::Dictionary camera(int player, double dt, double aspect);
-    void camera_shake(godot::Vector3 dir, double amplitude) { camera_.shake({float(dir.x), float(dir.y), float(dir.z)}, float(amplitude)); }
+    void camera_shake(godot::Vector3 dir, double amplitude) {
+        camera_.shake({float(dir.x), float(dir.y), float(dir.z)}, float(amplitude));
+    }
     void camera_kick(double degrees) { camera_.kickFov(static_cast<float>(degrees)); }
     void camera_reset() { camera_.reset(); }
     void camera_options(double shake_scale) { camera_.shakeScale = static_cast<float>(shake_scale); }

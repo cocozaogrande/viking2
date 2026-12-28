@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Puts out/web on the web-dist branch, which Vercel serves. The branch keeps only the latest build.
+# Puts out/web on the web-dist branch, which Vercel serves. Each build is one commit there.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 sha="$(git -C "$root" rev-parse --short HEAD)"
 work="$(mktemp -d)"
 trap 'git -C "$root" worktree remove --force "$work" 2>/dev/null || true' EXIT
-git -C "$root" fetch -q origin web-dist 2>/dev/null || true
-if git -C "$root" rev-parse -q --verify origin/web-dist >/dev/null; then
-  git -C "$root" worktree add -q --detach "$work" origin/web-dist
+if git -C "$root" ls-remote --exit-code origin refs/heads/web-dist >/dev/null; then
+  git -C "$root" fetch -q origin web-dist
+  git -C "$root" worktree add -q --detach "$work" FETCH_HEAD
 else
   git -C "$root" worktree add -q --detach "$work" HEAD
   git -C "$work" checkout -q --orphan web-dist-new

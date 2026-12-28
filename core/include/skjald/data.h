@@ -104,33 +104,33 @@ struct Difficulty {
     float comboSkill;
 };
 
-#define SKJ_RULES(X)                                                                                         \
-    X(hpMax)                                                                                                 \
-    X(staminaMax) X(staminaRegen) X(staminaRegenDelay) X(breathRegen) X(breathWindup) X(dodgeCost) X(        \
-        chargeCost) X(sprintCost) X(jumpCost) X(blockCostMin) X(blockCostMax) X(windedUntil) X(windedSlow)   \
-        X(postureMax) X(postureDecay) X(postureDecayDelay) X(postureHitMul) X(parryPosture) X(breakStagger)  \
-            X(parriedStagger) X(instinctMax) X(instinctTicks) X(perfectWindow) X(perfectPunish) X(furyMax)   \
-                X(furyDealt) X(furyTaken) X(furyParry) X(berserkTicks) X(exhaustTicks) X(berserkSpeed)       \
-                    X(parrySpamTicks) X(parrySpamWindow) X(parryMiss) X(riposteWindow) X(bufferTicks) X(     \
-                        coyoteTicks) X(jumpBuffer) X(dodgeStartup) X(dodgeInvuln) X(dodgeRecovery)           \
-                        X(dodgeDist) X(rollDist) X(dodgeCancelFrac) X(feintBefore) X(feintTicks) X(          \
-                            holdConvert) X(chargeStartup) X(chargeTravel) X(chargeRecovery) X(chargeDist)    \
-                            X(walkSpeed) X(strafeSpeed) X(jogSpeed) X(sprintSpeed) X(accelTime) X(stopTime)  \
-                                X(jumpApex) X(jumpTicks) X(landTicks) X(knockdownTicks) X(getupTicks)        \
-                                    X(getupInvuln) X(groundHitWindow) X(groundHitMul) X(maxCombo)            \
-                                        X(comboDecay) X(scale2) X(scale3) X(scale4) X(scale5) X(zoneHead)    \
-                                            X(zoneTorso) X(zoneLimb) X(haftDamageMul) X(haftPostureMul)      \
-                                                X(shieldMax) X(shieldPerPosture) X(grabBreak) X(grabThrow)   \
-                                                    X(grabEnd) X(grabRange) X(execTicks) X(execContact)      \
-                                                        X(execDamage) X(execHp) X(execRange) X(warpMax)      \
-                                                            X(bodyRadius) X(arenaRadius) X(turnIdle)         \
-                                                                X(turnLight) X(turnHeavy) X(limpAt)          \
-                                                                    X(limpSpeed) X(hurtArmSlow) X(wallSplat) \
-                                                                        X(wallBounce) X(breathHurtMul)       \
-                                                                            X(hitStopParry) X(hitStopBreak)  \
-                                                                                X(hitStopLight)              \
-                                                                                    X(hitStopHeavy)          \
-                                                                                        X(guardOpen)
+// clang-format off
+#define SKJ_RULES(X)                                                                                        \
+    X(hpMax)                                                                                                \
+    X(staminaMax)                                                                                           \
+    X(staminaRegen) X(staminaRegenDelay) X(breathRegen) X(breathWindup) X(dodgeCost) X(chargeCost) X(       \
+        sprintCost) X(jumpCost) X(blockCostMin) X(blockCostMax) X(windedUntil) X(windedSlow) X(postureMax)  \
+        X(postureDecay) X(postureDecayDelay) X(postureHitMul) X(parryPosture) X(breakStagger) X(            \
+            parriedStagger) X(instinctMax) X(instinctTicks) X(perfectWindow) X(perfectPunish) X(furyMax)    \
+            X(furyDealt) X(furyTaken) X(furyParry) X(berserkTicks) X(exhaustTicks) X(berserkSpeed)          \
+                X(parrySpamTicks) X(parrySpamWindow) X(parryMiss) X(riposteWindow) X(bufferTicks) X(        \
+                    coyoteTicks) X(jumpBuffer) X(dodgeStartup) X(dodgeInvuln) X(dodgeRecovery) X(dodgeDist) \
+                    X(rollDist) X(dodgeCancelFrac) X(feintBefore) X(feintTicks) X(holdConvert)              \
+                        X(chargeStartup) X(chargeTravel) X(chargeRecovery) X(chargeDist) X(walkSpeed)       \
+                            X(strafeSpeed) X(jogSpeed) X(sprintSpeed) X(accelTime) X(stopTime) X(jumpApex)  \
+                                X(jumpTicks) X(landTicks) X(knockdownTicks) X(getupTicks) X(getupInvuln) X( \
+                                    groundHitWindow) X(groundHitMul) X(maxCombo) X(comboDecay) X(scale2)    \
+                                    X(scale3) X(scale4) X(scale5) X(zoneHead) X(zoneTorso) X(zoneLimb)      \
+                                        X(haftDamageMul) X(haftPostureMul) X(shieldMax) X(shieldPerPosture) \
+                                            X(grabBreak) X(grabThrow) X(grabEnd) X(grabRange) X(execTicks)  \
+                                                X(execContact) X(execDamage) X(execHp) X(execRange)         \
+                                                    X(warpMax) X(bodyRadius) X(arenaRadius) X(turnIdle)     \
+                                                        X(turnLight) X(turnHeavy) X(limpAt) X(limpSpeed)    \
+                                                            X(hurtArmSlow) X(wallSplat) X(wallBounce)       \
+                                                                X(breathHurtMul) X(hitStopParry)            \
+                                                                    X(hitStopBreak) X(hitStopLight)         \
+                                                                        X(hitStopHeavy) X(guardOpen)
+// clang-format on
 
 struct Rules {
 #define X(n) float n = 0;
