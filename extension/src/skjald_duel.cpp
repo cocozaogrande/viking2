@@ -130,6 +130,7 @@ Dictionary SkjaldDuel::fighter(int i) const {
     d["exhaust"] = f.exhaust;
     d["combo"] = f.combo;
     d["riposte"] = f.riposte;
+    d["hover"] = f.hover;
     d["performer"] = f.performer != 0;
     d["dodge_dir"] = gv(f.dodgeDir);
     d["jumps"] = f.jumps;
@@ -154,13 +155,13 @@ Dictionary SkjaldDuel::status() const {
 }
 
 Array SkjaldDuel::take_events() {
-    static const char* names[] = {"swing",       "hit",           "block",         "parry",
-                                  "counter",     "perfect_dodge", "posture_break", "shield_break",
-                                  "wall_bounce", "wall_splat",    "charge",        "dodge",
-                                  "feint",       "jump",          "land",          "grab_start",
-                                  "grab_break",  "throw",         "execution",     "execution_contact",
-                                  "berserk",     "exhausted",     "winded",        "absorb",
-                                  "unblockable", "death",         "step"};
+    static const char* names[] = {
+        "swing",         "hit",           "block",        "parry",       "counter",
+        "perfect_dodge", "posture_break", "shield_break", "wall_bounce", "wall_splat",
+        "charge",        "dodge",         "feint",        "jump",        "land",
+        "grab_start",    "grab_break",    "throw",        "execution",   "execution_contact",
+        "berserk",       "exhausted",     "winded",       "absorb",      "unblockable",
+        "death",         "step",          "launch",       "slam",        "air_tech"};
     Array out;
     for (const skj::Event& e : events_) {
         Dictionary d;
@@ -181,8 +182,9 @@ Dictionary SkjaldDuel::move_info(int index) const {
     Dictionary d;
     if (index < 0 || index >= int(gd_.moves.size())) return d;
     static const char* classes[] = {"light", "heavy", "kick", "grab", "counter", "riposte"};
-    static const char* slots[] = {"L1", "L2", "L3", "FL", "BL", "SL",      "NH",   "HH",   "FH",
-                                  "BH", "RL", "RH", "JL", "JH", "RIPOSTE", "KICK", "GRAB", "RISE"};
+    static const char* slots[] = {"L1",   "L2",   "L3", "FL",     "BL",  "SL", "NH",      "HH",
+                                  "FH",   "BH",   "RL", "RH",     "JL",  "JH", "RIPOSTE", "KICK",
+                                  "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3"};
     static const char* types[] = {"cut", "pierce", "blunt"};
     const skj::Move& m = gd_.moves[index];
     d["id"] = String(m.id.c_str());

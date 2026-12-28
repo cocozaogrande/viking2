@@ -29,3 +29,12 @@
 - The Compatibility renderer (WebGL2) has no volumetric fog, SDFGI or TAA. Haze banks, a baked open-sky map and a screen-space ray
   pass (high quality and up) stand in for them.
 - Missing: footprints, contact shadows, light from the flames on the haze, trees that cast shadows.
+
+## Combos and air fighting
+
+- Ground string: four lights with the sword, three hits with the axe. Heavy after the second light, or heavy while guarding, launches.
+- After a launcher, jump (or light) leaps to where the victim will be. Up to three air lights, then heavy slams to the ground.
+- New state `Launched`. It falls slowly; the attacker does too while `hover` lasts. Both ends are deterministic and hashed.
+- A hit on someone in the air now juggles instead of knocking down at once. The eighth hit of a combo always ends it; damage fades by
+  `comboFade` from the fifth hit on. A victim left alone for `airTech` ticks can dash out.
+- Axe damage was lowered again (`moves.csv`) to keep every pairing within 40 to 60 percent over 10,000 bot duels.

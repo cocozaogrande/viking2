@@ -16,7 +16,7 @@ static FileReader patched(const std::string& file, const std::string& from, cons
 TEST(data_has_every_slot_for_every_weapon) {
     for (int w = 0; w < static_cast<int>(WeaponId::COUNT); ++w)
         for (int s = 0; s < static_cast<int>(Slot::COUNT); ++s)
-            CHECK(static_cast<Slot>(s) == Slot::L3 ||
+            CHECK(static_cast<Slot>(s) == Slot::L3 || static_cast<Slot>(s) == Slot::L4 ||
                   data().find(static_cast<WeaponId>(w), static_cast<Slot>(s)) >= 0);
 }
 
@@ -31,7 +31,7 @@ TEST(data_rejects_wrong_declared_advantage) {
 TEST(data_rejects_cancel_loops) {
     GameData gd;
     std::string error;
-    CHECK(!loadGameData(SKJ_DATA_DIR, gd, error, patched("moves.csv", "L3 NH FH", "L1 NH FH")));
+    CHECK(!loadGameData(SKJ_DATA_DIR, gd, error, patched("moves.csv", "L3 LAUNCH FH", "L1 LAUNCH FH")));
     CHECK(error.find("cancel loop") != std::string::npos);
 }
 

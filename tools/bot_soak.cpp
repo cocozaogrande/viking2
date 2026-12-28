@@ -172,7 +172,8 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < gd.moves.size(); ++i)
             std::printf("  %-12s %d %6.2f per duel\n", gd.moves[i].id.c_str(),
                         static_cast<int>(gd.moves[i].weapon), static_cast<double>(all.used[i]) / all.duels);
-    bool ok = !all.timeouts && !all.illegal && !all.stuck && !all.outside && all.maxCombo <= 5 && balanced;
+    bool ok = !all.timeouts && !all.illegal && !all.stuck && !all.outside &&
+              all.maxCombo <= static_cast<int>(gd.rules.maxCombo) && balanced;
     if (!balanced) std::printf("BALANCE: a pair is outside 40/60\n");
     return check && !ok ? 1 : 0;
 }

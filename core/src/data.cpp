@@ -53,11 +53,12 @@ struct Reader {
 };
 
 const std::vector<const char*> kWeapons{"sword_shield", "dane_axe"};
-const std::vector<const char*> kSlots{"L1", "L2", "L3", "FL", "BL", "SL",      "NH",   "HH",   "FH",
-                                      "BH", "RL", "RH", "JL", "JH", "RIPOSTE", "KICK", "GRAB", "RISE"};
+const std::vector<const char*> kSlots{"L1",   "L2",   "L3", "FL",     "BL",  "SL", "NH",      "HH",
+                                      "FH",   "BH",   "RL", "RH",     "JL",  "JH", "RIPOSTE", "KICK",
+                                      "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3"};
 const std::vector<const char*> kClasses{"light", "heavy", "kick", "grab", "counter", "riposte"};
 const std::vector<const char*> kTypes{"cut", "pierce", "blunt"};
-const std::vector<const char*> kReactions{"flinch", "knockback", "stagger", "knockdown"};
+const std::vector<const char*> kReactions{"flinch", "knockback", "stagger", "knockdown", "launch"};
 const std::vector<const char*> kArmor{"cloth", "leather", "mail", "helmet"};
 
 bool table(const FileReader& read, const std::string& path, std::string& error,
@@ -234,8 +235,7 @@ bool validateMoves(const GameData& gd, std::string& error) {
             if (m.reaction == Reaction::Flinch && m.hitstun - tail != m.advHit)
                 return bad(m, "on-hit data gives " + std::to_string(m.hitstun - tail) + ", declared " +
                                   std::to_string(m.advHit));
-            if (m.reaction != Reaction::Knockdown && m.hitstun <= m.active)
-                return bad(m, "hitstun too short");
+            if (m.reaction < Reaction::Knockdown && m.hitstun <= m.active) return bad(m, "hitstun too short");
             if (m.blockstun > 0 && m.blockstun - tail != m.advBlock)
                 return bad(m, "on-block data gives " + std::to_string(m.blockstun - tail) + ", declared " +
                                   std::to_string(m.advBlock));
@@ -262,7 +262,8 @@ bool validateMoves(const GameData& gd, std::string& error) {
 
     for (int w = 0; w < static_cast<int>(WeaponId::COUNT); ++w)
         for (int s = 0; s < static_cast<int>(Slot::COUNT); ++s)
-            if (gd.moveIndex[w][s] < 0 && static_cast<Slot>(s) != Slot::L3) {
+            if (gd.moveIndex[w][s] < 0 && static_cast<Slot>(s) != Slot::L3 &&
+                static_cast<Slot>(s) != Slot::L4) {
                 error = std::string("moves.csv: ") + kWeapons[w] + " has no move in slot " + kSlots[s];
                 return false;
             }

@@ -456,3 +456,72 @@ TEST(blade_sweep_does_not_tunnel) {
         CHECK(widest < 0.42f);
     }
 }
+
+namespace {
+// Presses a button in the first tick in which the attacker can still use it.
+bool airString(Duel& d, int lights) {
+    d.tick(BtnLight);
+    auto touched = [&] { return d.w.f[0].state == State::Recovery && d.w.f[0].contact == Contact::Hit; };
+    auto next = [&](uint16_t b) {
+        if (!d.runUntil(touched, 80)) return false;
+        int before = d.w.f[0].swing;
+        return d.runUntil(
+            [&] {
+                if (d.w.f[0].swing != before || d.w.f[0].state == State::Jump) return true;
+                d.tick(b);
+                return d.w.f[0].swing != before || d.w.f[0].state == State::Jump;
+            },
+            40);
+    };
+    if (!next(BtnLight) || !next(BtnHeavy)) return false;
+    if (!d.runUntil([&] { return d.w.f[1].state == State::Launched; }, 60)) return false;
+    if (!next(BtnJump)) return false;
+    d.tick();
+    d.tick(BtnLight);
+    for (int i = 1; i < lights; ++i)
+        if (!next(BtnLight)) return false;
+    return next(BtnHeavy) && d.runUntil([&] { return d.w.f[1].state == State::Knockdown; }, 60);
+}
+}  // namespace
+
+TEST(launcher_leads_into_an_air_string_and_a_slam) {
+    for (int who : {0, 1}) {
+        Duel d(1.3f, who, 1 - who);
+        d.w.f[1].hp = 1000;
+        CHECK(airString(d, 3));
+        CHECK_EQ(d.w.f[1].combo, 7);
+        CHECK_EQ(d.count(EventType::Launch), 1);
+        d.run(40);
+        CHECK_EQ(d.count(EventType::Slam), 1);
+        CHECK_EQ(d.w.f[0].pos.y, 0.0f);
+        CHECK_EQ(d.w.illegalTransitions, 0);
+        CHECK(1000 - d.w.f[1].hp < 75);
+    }
+}
+
+TEST(launched_fighter_can_escape_when_left_alone) {
+    Duel d(1.3f);
+    d.hold[0] = BtnBlock;
+    d.run(20);
+    d.tick(BtnHeavy);
+    CHECK(d.runUntil([&] { return d.w.f[1].state == State::Launched; }, 60));
+    d.hold[0] = 0;
+    d.run(static_cast<int>(data().rules.airTech) + 20);
+    d.tick(0, BtnDodge);
+    d.run(2);
+    CHECK_EQ(d.count(EventType::AirTech), 1);
+    CHECK(d.w.f[1].state == State::Dodge);
+    d.run(120);
+    CHECK_EQ(d.w.f[1].pos.y, 0.0f);
+    CHECK_EQ(d.w.illegalTransitions, 0);
+}
+
+TEST(four_lights_connect_with_the_sword) {
+    Duel d(1.3f);
+    d.w.f[1].hp = 1000;
+    for (int i = 0; i < 160; ++i) d.tick(i % 6 == 0 ? BtnLight : 0);
+    int most = 0;
+    for (const auto& e : d.events) most += e.type == EventType::Hit;
+    CHECK(most >= 4);
+    CHECK_EQ(d.count(EventType::Slam), 0);
+}

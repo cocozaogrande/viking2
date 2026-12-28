@@ -60,6 +60,15 @@ InputFrame Brain::think(const GameData& gd, const World& w, int self) {
     }
     getupChoice_ = -1;
 
+    if (me.state == State::Launched) {
+        if (me.frame >= static_cast<int>(gd.rules.airTech) && rng_.chance(0.03f + 0.22f * d.punish))
+            press(BtnDodge, to * -1.0f, "air escape");
+        return makeInput(stick_, buttons_);
+    }
+    if (me.state == State::Jump && me.hover > 0 && dist < 3) {
+        if (rng_.chance(0.35f)) press(BtnLight, {}, "air combo");
+        return makeInput(stick_, buttons_);
+    }
     if (me.state == State::Jump) {
         stick_ = to * (dist > 1.2f ? 1.0f : 0.0f);
         decision_ = "airborne";
@@ -202,11 +211,16 @@ void Brain::followUp(const GameData& gd, const Fighter& me) {
     if (me.state != State::Recovery || me.move < 0 || me.swing == ownSwing_ || me.frame < 2) return;
     ownSwing_ = me.swing;
     const Move& m = gd.moves[me.move];
-    if (m.cancelTo.empty() || me.stamina < 14) return;
     bool hit = me.contact == Contact::Hit;
+    if (m.reaction == Reaction::Launch && hit) {
+        if (rng_.chance(d.comboSkill)) press(BtnJump, {}, "chase");
+        return;
+    }
+    if (m.cancelTo.empty() || me.stamina < 14) return;
     if (!hit && me.contact != Contact::Blocked) return;
     if (!rng_.chance(hit ? d.comboSkill : d.comboSkill * 0.45f)) return;
-    press(rng_.chance(hit ? 0.25f : 0.35f) ? BtnHeavy : BtnLight, {}, hit ? "combo" : "pressure");
+    bool last = m.cancelTo.size() == 1 && m.cancelTo[0] == Slot::JH;
+    press(last || rng_.chance(hit ? 0.35f : 0.35f) ? BtnHeavy : BtnLight, {}, hit ? "combo" : "pressure");
 }
 
 void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, float dist, Vec3 to) {

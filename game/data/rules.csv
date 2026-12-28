@@ -70,7 +70,7 @@ getupTicks,24
 getupInvuln,20
 groundHitWindow,20
 groundHitMul,0.5
-maxCombo,5
+maxCombo,8
 comboDecay,2
 scale2,0.9
 scale3,0.8
@@ -109,3 +109,9 @@ hitStopBreak,12
 hitStopLight,4
 hitStopHeavy,8
 guardOpen,40
+launchApex,2.4
+launchGravity,16
+airLift,2.6
+slamSpeed,17
+airTech,34
+comboFade,0.88

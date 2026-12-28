@@ -540,6 +540,21 @@ func _event(e: Dictionary) -> void:
 		"land":
 			vfx.dust(pos, 1.6)
 			Sfx.at("step", pos, quiet, 0.75, 4)
+		"launch":
+			vfx.dust(Vector3(pos.x, duel.fighter(foe).floor, pos.z), 2.0)
+			vfx.ring(pos + Vector3(0, 0.6, 0), Color(1.0, 0.85, 0.6), 2.4, 0.3)
+			Sfx.at("whoosh_heavy", pos, quiet, 1.25, 3)
+			_shake(Vector3.UP, 0.4)
+			_call("MSG_LAUNCH", a, Look.OCHRE)
+		"slam":
+			vfx.dust(pos, 3.0)
+			vfx.ring(pos + Vector3(0, 0.1, 0), Color(1.0, 0.8, 0.55), 3.4, 0.35)
+			Sfx.at("body_fall", pos, quiet + 4.0, 0.8)
+			_shake(Vector3.DOWN, 0.7)
+			_call("MSG_SLAM", foe, Color(1.0, 0.45, 0.2))
+		"air_tech":
+			vfx.ring(views[a].chest_position, Look.STEEL, 1.8, 0.3)
+			_call("MSG_AIRTECH", a, Look.STEEL)
 		"grab_start":
 			Sfx.at("hit_mail", pos, quiet - 6.0, 0.8, 3)
 		"grab_break":
@@ -602,13 +617,15 @@ func _on_hit(e: Dictionary, info: Dictionary, heavy: bool, quiet: float) -> void
 	views[foe].flinch(dir, 7.0 if heavy else 4.0)
 	_shake(dir, 0.45 if heavy else 0.15)
 	var n: int = duel.fighter(foe).combo
-	if n > 1:
-		hud.combo(a, n)
+	if n == 1:
+		hud.combo(a, 1, e.amount)
+	else:
+		hud.combo(a, n, e.amount)
 	_count(a, "hits", 1)
 	_count(a, "damage", e.amount)
 	if _stats:
 		_stats[a].combo = maxi(_stats[a].combo, n)
-	if n >= 3 and (heavy or info.get("slot", "") == "L3") and phase == Phase.FIGHT and Settings.values.cinematic:
+	if n >= 3 and heavy and info.get("slot", "") != "LAUNCH" and phase == Phase.FIGHT and Settings.values.cinematic:
 		_ender = 0.6
 		_ender_side = 1.0 if randf() < 0.5 else -1.0
 

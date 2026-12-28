@@ -62,6 +62,7 @@ func _ready() -> void:
 	await _latency()
 	await _touch()
 	await _training()
+	await _air_combo()
 	await _matches()
 	print("%d checks, %d failed" % [checks, failures])
 	get_tree().quit(1 if failures else 0)
@@ -214,6 +215,65 @@ func _training() -> void:
 	await press(KEY_Q)
 	await frames(10)
 	check(game.duel.fighter(0).berserk > 0, "berserk starts with full fury")
+
+
+## Plays launcher, chase, three air cuts and the slam with real keys. With a folder after `--` it also takes pictures.
+func _air_combo() -> void:
+	var out: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args() else ""
+	for who in ["eirik", "torvald"]:
+		game.begin("training", who)
+		for i in 300:
+			await get_tree().process_frame
+			if game.phase == game.Phase.FIGHT:
+				break
+		await frames(60)
+		game._dummy_mode = 0
+		game.duel.set_dummy(0)
+		game.duel.set_input(0, Vector2.ZERO, 0, false)
+		key(KEY_W, true)
+		for i in 200:
+			await get_tree().process_frame
+			if game.duel.fighter(0).pos.distance_to(game.duel.fighter(1).pos) < 1.9:
+				break
+			if i % 8 == 7:  # letting go aims the stick by the camera again
+				key(KEY_W, false)
+				await frames(2)
+				key(KEY_W, true)
+		key(KEY_W, false)
+		await frames(20)
+		var seen := {}
+		var most := 0
+		var highest := 0.0
+		var shot := 0
+		for i in 420:
+			var f: Dictionary = game.duel.fighter(0)
+			var foe: Dictionary = game.duel.fighter(1)
+			var slot: String = game.duel.move_info(f.move).slot if f.move >= 0 else ""
+			most = maxi(most, foe.combo)
+			if out:  # needs --fixed-fps; must go if the game gets GPU particles
+				RenderingServer.render_loop_enabled = most > 0 and i % 9 in [7, 8, 0]
+			highest = maxf(highest, foe.pos.y)
+			if slot:
+				seen[slot] = true
+			if i % 3 == 0:
+				var k: Key = KEY_J
+				if f.state == "Recovery":
+					k = KEY_K if slot in ["L2", "JL3"] else (KEY_SPACE if slot == "LAUNCH" else KEY_J)
+				if seen.has("JH") and f.state != "Recovery":
+					k = KEY_NONE
+				if k != KEY_NONE and f.state in ["Idle", "Jump", "Recovery"]:
+					key(k, true)
+					await get_tree().process_frame
+					key(k, false)
+			await get_tree().process_frame
+			if out and most > 0 and i % 9 == 0 and shot < 24 and DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/%s_%02d.png" % [out, who, shot])
+				shot += 1
+			if seen.has("JH") and foe.state in ["Getup", "Idle"]:
+				break
+		check(most >= 7, "%s lands the whole air combo (%d hits, %s)" % [who, most, " ".join(seen.keys())])
+		check(highest > 1.5, "%s launches the opponent (%.1f m)" % [who, highest])
 
 
 ## Whole matches between bots: executions, deaths, rounds, results, rematch, leaving. Feet are measured on the way.

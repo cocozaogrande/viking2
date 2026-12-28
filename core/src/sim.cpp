@@ -1,5 +1,6 @@
 #include "skjald/sim.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace skj {
@@ -9,7 +10,8 @@ static_assert(sizeof(Fighter) % 4 == 0 && alignof(Fighter) == 4);
 
 constexpr uint32_t bit(State s) { return 1u << static_cast<int>(s); }
 constexpr uint32_t kStruck = bit(State::Hitstun) | bit(State::Stagger) | bit(State::Knockdown) |
-                             bit(State::Grabbed) | bit(State::Execution) | bit(State::Dead);
+                             bit(State::Grabbed) | bit(State::Execution) | bit(State::Dead) |
+                             bit(State::Launched);
 constexpr uint32_t kActions = bit(State::Idle) | bit(State::Move) | bit(State::Jump) | bit(State::Startup) |
                               bit(State::Charge) | bit(State::Block) | bit(State::Parry) | bit(State::Dodge) |
                               bit(State::Breath);
@@ -45,6 +47,8 @@ constexpr uint32_t allowedFrom(State s) {
             return kStruck | bit(State::Block) | bit(State::Idle) | bit(State::Blockstun);
         case State::Stagger:
             return kStruck | bit(State::Idle);
+        case State::Launched:
+            return kStruck | bit(State::Dodge);
         case State::Knockdown:
             return bit(State::Getup) | bit(State::Startup) | bit(State::Dodge) | bit(State::Dead) |
                    bit(State::Knockdown);
@@ -177,6 +181,7 @@ struct Sim {
         Vec3 away = normalized(flat(f.pos - o.pos), fromYaw(f.yaw) * -1.0f);
         consume(f, BtnDodge);
         enter(f, State::Dodge);
+        f.hover = 0;
         f.dodgeDir = length(stick) > 0.3f ? normalized(stick) : away;
         f.dodgeDist = chain ? r.rollDist : r.dodgeDist;
         f.dodgeChain = chain ? 1 : 0;
@@ -190,6 +195,7 @@ struct Sim {
         Vec3 stick{f.bufX[index(BtnJump)], 0, f.bufZ[index(BtnJump)]};
         consume(f, BtnJump);
         enter(f, State::Jump);
+        f.hover = 0;
         f.jumps = count;
         if (count == 2) f.vel.y = jumpSpeed() * 0.85f;
         if (length(stick) > 0.3f) {
@@ -201,6 +207,22 @@ struct Sim {
         }
         spend(f, self, r.jumpCost);
         emit(EventType::Jump, self, -1, f.pos, {}, Zone::Torso, static_cast<float>(count));
+    }
+
+    // After a launcher the attacker leaps to where the victim is about to be.
+    void startChase(Fighter& f, const Fighter& o, int self) {
+        constexpr float kMeet = 14 * kDt;
+        const Move& air = gd.moves[gd.find(f.weapon, Slot::JL)];
+        Vec3 to = flat(o.pos - f.pos);
+        consume(f, BtnJump);
+        enter(f, State::Jump);
+        f.jumps = 1;
+        f.frame = ticks(r.jumpSquat) + 1;
+        f.hover = 40;
+        Vec3 h = normalized(to, fromYaw(f.yaw)) * (std::max(0.0f, length(to) - air.reach * 0.7f) / kMeet);
+        f.vel = {h.x, o.vel.y + (o.pos.y - f.pos.y) / kMeet, h.z};
+        spend(f, self, r.jumpCost);
+        emit(EventType::Jump, self, -1, f.pos, {}, Zone::Torso, 2);
     }
 
     void startParry(Fighter& f) {
@@ -278,12 +300,13 @@ struct Sim {
         if (wants(f, BtnHeavy)) {
             Intent it = intentFor(f, o, BtnHeavy);
             consume(f, BtnHeavy);
-            Slot s = airborne                ? Slot::JH
-                     : f.riposte > 0         ? Slot::Riposte
-                     : sprinting             ? Slot::RH
-                     : it == Intent::Forward ? Slot::FH
-                     : it == Intent::Back    ? Slot::BH
-                                             : Slot::NH;
+            Slot s = airborne                  ? Slot::JH
+                     : f.state == State::Block ? Slot::Launch
+                     : f.riposte > 0           ? Slot::Riposte
+                     : sprinting               ? Slot::RH
+                     : it == Intent::Forward   ? Slot::FH
+                     : it == Intent::Back      ? Slot::BH
+                                               : Slot::NH;
             return startSlot(f, o, self, s);
         }
         if (wants(f, BtnLight)) {
@@ -349,7 +372,7 @@ struct Sim {
             case State::Jump:
                 if (f.jumps == 1 && f.frame == ticks(r.jumpSquat)) f.vel.y = jumpSpeed();
                 // Letting go early makes a lower jump.
-                if (f.frame > 5 && f.vel.y > 3 && !(f.held & BtnJump)) f.vel.y *= 0.72f;
+                if (!f.hover && f.frame > 5 && f.vel.y > 3 && !(f.held & BtnJump)) f.vel.y *= 0.72f;
                 tryActions(self, o);
                 break;
 
@@ -386,14 +409,29 @@ struct Sim {
             case State::Recovery: {
                 bool touched = f.contact == Contact::Hit || f.contact == Contact::Blocked;
                 if (m && touched && !w.over) {
-                    if (f.contact == Contact::Hit && wants(f, BtnDodge) && !f.winded &&
+                    if (m->reaction == Reaction::Launch && o.state == State::Launched &&
+                        f.frame >= m->cancelFrom && (wants(f, BtnJump) || wants(f, BtnLight))) {
+                        startChase(f, o, self);
+                        break;
+                    }
+                    if (f.contact == Contact::Hit && wants(f, BtnDodge) && !f.winded && !f.airDash &&
                         f.frame >= f.lenRecovery * r.dodgeCancelFrac) {
+                        if (aloft(f)) {
+                            f.airDash = 1;
+                            f.vel.y = 0;
+                        }
                         startDodge(f, o, self, false);
                         break;
                     }
                     if (f.frame >= m->cancelFrom && tryCancel(self, o, *m)) break;
                 }
-                if (f.frame >= f.lenRecovery) settle(self, o);
+                if (f.frame >= f.lenRecovery && aloft(f)) {
+                    enter(f, State::Jump);
+                    f.jumps = std::max(f.jumps, 1);
+                    f.frame = ticks(r.jumpSquat) + 1;
+                } else if (f.frame >= f.lenRecovery) {
+                    settle(self, o);
+                }
                 break;
             }
             case State::Charge: {
@@ -456,6 +494,17 @@ struct Sim {
                     settle(self, o);
                 }
                 break;
+            case State::Launched:
+                // Left alone long enough, the victim catches itself and dashes away.
+                if (f.frame >= ticks(r.airTech) && wants(f, BtnDodge) && !f.winded && !w.over) {
+                    f.combo = 0;
+                    f.airDash = 1;
+                    f.hover = 0;
+                    f.vel = f.push = {};
+                    startDodge(f, o, self, false);
+                    emit(EventType::AirTech, self, -1, f.pos);
+                }
+                break;
             case State::Blockstun:
                 if (f.frame >= f.stun) {
                     enter(f, (f.held & BtnBlock) ? State::Block : State::Idle);
@@ -505,18 +554,21 @@ struct Sim {
 
     bool tryCancel(int self, const Fighter& o, const Move& m) {
         Fighter& f = w.f[self];
+        bool air = aloft(f);
         auto allows = [&](Slot s) {
-            return std::find(m.cancelTo.begin(), m.cancelTo.end(), s) != m.cancelTo.end();
+            bool high = s == Slot::JL2 || s == Slot::JL3 || s == Slot::JH;
+            return high == air && std::find(m.cancelTo.begin(), m.cancelTo.end(), s) != m.cancelTo.end();
         };
         if (wants(f, BtnHeavy)) {
-            Slot s = intentFor(f, o, BtnHeavy) == Intent::Forward && allows(Slot::FH) ? Slot::FH : Slot::NH;
-            if (allows(s)) {
-                consume(f, BtnHeavy);
-                return startSlot(f, o, self, s);
-            }
+            bool ahead = intentFor(f, o, BtnHeavy) == Intent::Forward;
+            for (Slot s : {ahead ? Slot::FH : Slot::Launch, Slot::Launch, Slot::NH, Slot::JH})
+                if (allows(s)) {
+                    consume(f, BtnHeavy);
+                    return startSlot(f, o, self, s);
+                }
         }
         if (wants(f, BtnLight)) {
-            for (Slot s : {Slot::L2, Slot::L3})
+            for (Slot s : {Slot::L2, Slot::L3, Slot::L4, Slot::JL2, Slot::JL3})
                 if (allows(s)) {
                     consume(f, BtnLight);
                     return startSlot(f, o, self, s);
@@ -712,6 +764,16 @@ struct Sim {
             (f.state == State::Charge && aloft(f));
         if (f.state == State::Charge && aloft(f)) f.pos.y += (std::max(o.pos.y, 0.0f) - f.pos.y) * 0.12f;
 
+        // Blows traded in the air pull the attacker to the height of the victim.
+        if (f.hover > 0) {
+            f.hover--;
+            // The leap stops at the victim's height, and slow falling ends with the victim's flight.
+            if (f.pos.y > o.pos.y + 0.4f) f.vel.y = std::min(f.vel.y, std::max(o.vel.y, 0.0f));
+            if (o.state != State::Launched) f.hover = 0;
+            if (f.state == State::Startup && o.state == State::Launched)
+                f.pos.y += (std::max(o.pos.y, 0.0f) - f.pos.y) * 0.12f;
+        }
+
         f.pos += f.push * kDt;
         f.push = f.push * (1.0f - kPushRate * kDt);
 
@@ -725,10 +787,18 @@ struct Sim {
             if (f.vel.y < 0) g *= r.fallMul;
             // A short hang at the top.
             if (std::abs(f.vel.y) < 3.0f && f.state == State::Jump) g *= 0.6f;
+            if (f.state == State::Launched || f.hover > 0) g = r.launchGravity;
             f.vel.y -= g * kDt;
             if (f.pos.y <= floor && f.vel.y <= 0) {
+                bool slammed = f.state == State::Knockdown && f.vel.y < -r.slamSpeed * 0.6f;
                 f.pos.y = floor;
                 f.vel.y = 0;
+                f.hover = 0;
+                if (slammed) {
+                    w.hitStop = std::max(w.hitStop, ticks(r.hitStopLight));
+                    emit(EventType::Slam, self, -1, f.pos);
+                }
+                if (f.state == State::Launched) enter(f, State::Knockdown);
                 emit(EventType::Land, self, -1, f.pos);
                 if (f.state == State::Jump) recover(f, ticks(r.landTicks));
             }
@@ -852,8 +922,8 @@ struct Sim {
             return lastMoment ? Verdict::PerfectDodge : Verdict::None;
         }
         if (m.cls == MoveClass::Grab) {
-            bool open =
-                v.state != State::Knockdown && v.state != State::Hitstun && v.state != State::Blockstun;
+            bool open = v.state != State::Knockdown && v.state != State::Hitstun &&
+                        v.state != State::Blockstun && v.state != State::Launched;
             return open ? Verdict::Hit : Verdict::None;
         }
         if (v.state == State::Knockdown)
@@ -902,7 +972,8 @@ struct Sim {
              v0.berserk > 0);
 
         float scale[] = {1.0f, r.scale2, r.scale3, r.scale4, r.scale5};
-        float dmg = m.damage * scale[std::clamp(v0.combo, 0, 4)];
+        float dmg = m.damage * scale[std::clamp(v0.combo, 0, 4)] *
+                    std::pow(r.comboFade, static_cast<float>(std::max(0, v0.combo - 4)));
         float zone = c.zone == Zone::Head ? r.zoneHead : c.zone == Zone::Torso ? r.zoneTorso : r.zoneLimb;
         ArmorId armor = c.zone == Zone::Head ? war.head : war.body;
         DamageType type = haft ? DamageType::Blunt : m.type;
@@ -940,11 +1011,34 @@ struct Sim {
         }
         bool guarding = v0.state == State::Block || v0.state == State::Parry || v0.state == State::Blockstun;
         bool openGuard = m.cls == MoveClass::Kick && guarding;
-        bool down = m.reaction == Reaction::Knockdown || aloft(v0) || v.combo >= ticks(r.maxCombo);
+        bool high = aloft(v0) || v0.state == State::Launched;
+        bool lifts = m.reaction == Reaction::Launch && !(haft && !high);
+        if ((high || lifts) && m.reaction != Reaction::Knockdown && v.combo < ticks(r.maxCombo)) {
+            enter(v, State::Launched);
+            v.broken = 0;
+            v.posture = std::min(r.postureMax - 1, v.posture + posture);
+            v.vel = {0, lifts ? std::sqrt(2 * r.launchGravity * r.launchApex) : r.airLift, 0};
+            v.jumps = v.airDash = 0;
+            if (lifts) {
+                emit(EventType::Launch, attacker, moveIdx, v.pos, dir);
+            } else {
+                v.push = dir * (std::min(m.pushHit, 0.25f) * kPushRate);
+                if (aloft(a)) {
+                    a.vel = {0, r.airLift, 0};
+                    a.hover = 36;
+                }
+            }
+            return;
+        }
+        bool down = m.reaction == Reaction::Knockdown || high || v.combo >= ticks(r.maxCombo);
         if (haft && m.reaction == Reaction::Knockdown && !aloft(v0) && v.combo < ticks(r.maxCombo))
             down = false;
         if (down) {
             enter(v, State::Knockdown);
+            if (high) {
+                v.vel = {0, -r.slamSpeed, 0};
+                v.hover = a.hover = 0;
+            }
             v.broken = 0;
             v.posture = std::min(r.postureMax - 1, v.posture + posture);
             return;
@@ -1156,10 +1250,10 @@ struct Sim {
 bool transitionAllowed(State from, State to) { return (allowedFrom(from) & bit(to)) != 0; }
 
 const char* stateName(State s) {
-    static const char* names[] = {"Idle",     "Move",    "Jump",      "Startup",   "Active",
-                                  "Recovery", "Charge",  "Block",     "Parry",     "Dodge",
-                                  "Breath",   "Hitstun", "Blockstun", "Stagger",   "Knockdown",
-                                  "Getup",    "Grab",    "Grabbed",   "Execution", "Dead"};
+    static const char* names[] = {"Idle",      "Move",    "Jump",      "Startup", "Active", "Recovery",
+                                  "Charge",    "Block",   "Parry",     "Dodge",   "Breath", "Hitstun",
+                                  "Blockstun", "Stagger", "Knockdown", "Getup",   "Grab",   "Grabbed",
+                                  "Execution", "Dead",    "Launched"};
     return names[static_cast<int>(s)];
 }
 

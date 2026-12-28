@@ -226,7 +226,7 @@ func update_view(s: Dictionary, foe: Dictionary, dt: float, over: bool) -> void:
 		"Startup": speed = 26.0
 		"Hitstun", "Blockstun", "Parry", "Execution", "Grab", "Grabbed": speed = 30.0
 		"Recovery": speed = 18.0
-		"Knockdown", "Dead": speed = 14.0
+		"Knockdown", "Dead", "Launched": speed = 14.0
 		"Idle", "Move": speed = 11.0
 	_blend = minf(1.0, _blend + dt * 6.0)
 	_shown = _shown.mixed(target, 1.0 - exp(-dt * speed))
@@ -338,6 +338,7 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 			p.shield += Vector3(0.16, 0.06, -0.14) * k
 			p.shield_face = Vector3(0.6 * k + 0.12, 0.25 * k, 1)
 		"Stagger": _stagger(p, s)
+		"Launched": _launched(p, s)
 		"Knockdown", "Dead":
 			p.planted = 0.0
 			_fallen(p, s, state == "Dead")
@@ -563,6 +564,26 @@ func _stagger(p: Pose, s: Dictionary) -> void:
 	p.blade = Pose._arc(p.blade, Vector3(-0.3, -0.62, 0.7), k)
 	p.shield = p.shield.lerp(Vector3(0.48, 0.92, 0.1), k)
 	p.shield_face = Pose._arc(p.shield_face, Vector3(0.9, -0.1, 0.4), k)
+
+
+## Thrown into the air: arched back over the blow, limbs trailing, folding again with every new hit.
+func _launched(p: Pose, s: Dictionary) -> void:
+	var fold := exp(-s.frame * 0.16)
+	var arch := smoothstep(0.0, 16.0, s.frame)
+	var flail := sin(_time * 9.0)
+	p.planted = 0.0
+	p.tilt = -0.35 - 0.75 * arch
+	p.lift = 0.15 * arch
+	p.hips = Vector3(0, 0.0, 0)
+	p.hips_rot = Vector3(0.15, 0.2, 0.0)
+	p.chest_rot = Vector3(0.65 * fold - 0.45 * arch, 0.25 * fold, 0.10 * flail)
+	p.head_rot = Vector3(0.35 * fold - 0.35 * arch, 0.1 * flail, 0)
+	p.foot_l = Vector3(0.16, 0.18 + 0.05 * flail, 0.30)
+	p.foot_r = Vector3(-0.15, 0.10 - 0.05 * flail, -0.04)
+	p.grip = Vector3(-0.60, 1.22 + 0.05 * flail, 0.10)
+	p.blade = Vector3(-0.6, 0.65, 0.35)
+	p.shield = Vector3(0.56, 1.18 - 0.05 * flail, 0.14)
+	p.shield_face = Vector3(0.7, 0.2, 0.7)
 
 
 ## Squat, stretch, tuck at the top, reach for the ground.
@@ -1014,7 +1035,7 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 				if (chest.inverse() * other).x + (chest.inverse() * other).z > (chest.inverse() * spot).x + (chest.inverse() * spot).z + 0.03:
 					spot = other
 			var local := chest.inverse() * (spot - (_global["chest"] as Transform3D).origin)
-			var loose: bool = s.state in ["Hitstun", "Stagger", "Knockdown", "Dead", "Dodge", "Grabbed"] or local.x < -0.24 or local.z < 0.02
+			var loose: bool = s.state in ["Hitstun", "Stagger", "Knockdown", "Dead", "Dodge", "Grabbed", "Launched"] or local.x < -0.24 or local.z < 0.02
 			_free = move_toward(_free, 1.0 if loose else 0.0, dt * 9.0)
 			var rest: Vector3 = (_global["chest"] as Transform3D).origin + chest * Vector3(0.44, -0.22, 0.16)
 			_arm("L", spot.lerp(rest, smoothstep(0.0, 1.0, _free)), blade.lerp(chest * Vector3(-0.3, 0.3, 0.9), _free) if _free < 1.0 else chest * Vector3(-0.3, 0.3, 0.9), Vector3.ZERO, chest)
@@ -1034,6 +1055,18 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 		var centre := Vector3(0, 0.95, 0)
 		root = Transform3D(Basis(axis, turn), Vector3.ZERO)
 		root.origin = centre - root.basis * centre
+	if s.move >= 0 and s.pos.y > s.floor + 0.2 and s.state in ["Startup", "Active", "Recovery"]:
+		# Air blows roll with the cut, the last one turns over into the slam.
+		var slot: String = _duel.move_info(s.move).slot
+		var axis := Vector3.ZERO
+		if slot == "JL3":
+			axis = Vector3.UP
+		elif slot == "JH" and s.hover > 0:
+			axis = Vector3.RIGHT
+		if axis != Vector3.ZERO and s.state == "Startup":
+			var middle := Vector3(0, 0.95, 0)
+			root = Transform3D(Basis(axis, smoothstep(0.0, 1.0, _u(s, "startup")) * TAU), Vector3.ZERO)
+			root.origin = middle - root.basis * middle
 	for item: Node3D in [weapon, shield]:
 		if item:
 			item.transform = root * item.transform

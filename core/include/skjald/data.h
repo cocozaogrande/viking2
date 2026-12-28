@@ -20,7 +20,7 @@ enum class DamageType : int32_t { Cut, Pierce, Blunt, COUNT };
 enum class ArmorId : int32_t { Cloth, Leather, Mail, Helmet, COUNT };
 enum class Zone : int32_t { Head, Torso, Arms, Legs, COUNT };
 enum class MoveClass : int32_t { Light, Heavy, Kick, Grab, Counter, Riposte };
-enum class Reaction : int32_t { Flinch, Knockback, Stagger, Knockdown };
+enum class Reaction : int32_t { Flinch, Knockback, Stagger, Knockdown, Launch };
 
 enum class Slot : int32_t {
     L1,
@@ -41,6 +41,10 @@ enum class Slot : int32_t {
     Kick,
     Grab,
     Rise,
+    L4,
+    Launch,
+    JL2,
+    JL3,
     COUNT,
     None = -1
 };
@@ -129,7 +133,7 @@ struct Difficulty {
                                                             X(hurtArmSlow) X(wallSplat) X(wallBounce)       \
                                                                 X(breathHurtMul) X(hitStopParry)            \
                                                                     X(hitStopBreak) X(hitStopLight)         \
-                                                                        X(hitStopHeavy) X(guardOpen)
+                                                                        X(hitStopHeavy) X(guardOpen) X(launchApex) X(launchGravity) X(airLift) X(slamSpeed) X(airTech) X(comboFade)
 // clang-format on
 
 struct Rules {

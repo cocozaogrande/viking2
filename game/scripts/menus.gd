@@ -393,7 +393,7 @@ func _screen_moves() -> void:
 		line.call(left, tr(row[0]), reader.label(row[0]))
 	var light := reader.label("A_LIGHT").get_slice(" /", 0)
 	var heavy := reader.label("A_HEAVY").get_slice(" /", 0)
-	for row: Array in [["ML_CHAIN", "%s  %s  %s" % [light, light, light]], ["ML_FORWARD", "↑ + " + light], ["ML_BACK", "↓ + " + light], ["ML_SIDE", "← → + " + light],
+	for row: Array in [["ML_CHAIN", "%s ×4" % light], ["ML_LAUNCH", "%s  %s  %s" % [light, light, heavy]], ["ML_LAUNCH2", reader.label("A_BLOCK") + " + " + heavy], ["ML_AIR", "%s  %s ×3  %s" % [reader.label("A_JUMP"), light, heavy]], ["ML_ESCAPE", reader.label("A_DODGE")], ["ML_FORWARD", "↑ + " + light], ["ML_BACK", "↓ + " + light], ["ML_SIDE", "← → + " + light],
 			["ML_HEAVY", heavy], ["ML_HOLD", heavy + " ..."], ["ML_FHEAVY", "↑ + " + heavy], ["ML_BHEAVY", "↓ + " + heavy], ["ML_RUN", reader.label("A_SPRINT") + " + " + light],
 			["ML_JUMP", reader.label("A_JUMP") + "  " + light], ["ML_RIPOSTE", light], ["ML_KICK", reader.label("A_KICK")], ["ML_GRAB", reader.label("A_GRAB")]]:
 		line.call(right, tr(row[0]), row[1])

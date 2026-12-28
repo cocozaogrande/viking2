@@ -23,6 +23,7 @@ var _banner_time := 0.0
 var _banner_total := 1.0
 var _combo := [0, 0]
 var _combo_time := [0.0, 0.0]
+var _combo_damage := [0.0, 0.0]
 var _time := 0.0
 
 
@@ -51,7 +52,8 @@ func banner(text: String, sub := "", sec := 1.6) -> void:
 	_banner_total = sec
 
 
-func combo(side: int, n: int) -> void:
+func combo(side: int, n: int, damage: float) -> void:
+	_combo_damage[side] = damage + (_combo_damage[side] if n > 1 else 0.0)
 	_combo[side] = n
 	_combo_time[side] = 1.1
 
@@ -187,6 +189,8 @@ func _draw_fighter(i: int, x: float, flip: bool) -> void:
 			var at := Vector2(x, 134) + Vector2((1.0 - minf(1.0, (1.0 - k) * 8.0)) * (-40.0 if not flip else 40.0), 0)
 			_text(Look.bold, at, c.text, 28, Color(c.color, a * clampf(k * 4.0, 0, 1)), align)
 	if _combo_time[i] > 0.0 and _combo[i] > 1:
-		_text(Look.title, Vector2(x, 184), "%d" % _combo[i], 46, Color(Look.OCHRE, a * minf(1.0, _combo_time[i] * 3.0)), align)
+		var pop := 1.0 + 0.5 * clampf((_combo_time[i] - 0.98) * 8.0, 0.0, 1.0)
+		_text(Look.title, Vector2(x, 184), "%d" % _combo[i], roundi(46 * pop), Color(Look.OCHRE, a * minf(1.0, _combo_time[i] * 3.0)), align)
+		_text(Look.text, Vector2(x, 208), "%d %s" % [roundi(_combo_damage[i]), tr("DAMAGE")], 18, Color(Look.BONE, 0.8 * a * minf(1.0, _combo_time[i] * 3.0)), align)
 		var nx := x + (46.0 if not flip else -46.0)
 		_text(Look.text, Vector2(nx, 182), tr("HITS"), 22, Color(Look.BONE, a * minf(1.0, _combo_time[i] * 3.0)), align)

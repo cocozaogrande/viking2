@@ -53,6 +53,10 @@ MSG_UNBLOCKABLE,NÃO BLOQUEIE!,DON'T BLOCK!
 MSG_SPLAT,CONTRA A CERCA,INTO THE FENCE
 MSG_FEINT,FINTA,FEINT
 HITS,golpes,hits
+DAMAGE,de dano,damage
+MSG_LAUNCH,PRO ALTO!,LAUNCH!
+MSG_SLAM,CRAVADO!,SLAM!
+MSG_AIRTECH,ESCAPOU NO AR,AIR ESCAPE
 P_EXECUTE,EXECUTAR,EXECUTE
 P_BERSERK,FÚRIA PRONTA,RAGE READY
 P_SKIP,Pular,Skip
@@ -100,6 +104,10 @@ T_GRAB,AGARRAR,GRAB
 T_EXEC,FÚRIA,RAGE
 T_BREATH,FÔLEGO,BREATH
 ML_CHAIN,Sequência leve,Light chain
+ML_LAUNCH,Lançar para o alto,Launch into the air
+ML_LAUNCH2,Lançar direto,Launch at once
+ML_AIR,Depois de lançar: combo aéreo,After a launch: air combo
+ML_ESCAPE,Escapar quando lançado,Escape when launched
 ML_FORWARD,Avançar + leve,Forward + light
 ML_BACK,Recuar + leve,Back + light
 ML_SIDE,Lado + leve,Side + light

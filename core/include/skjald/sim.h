@@ -50,6 +50,7 @@ enum class State : int32_t {
     Grabbed,
     Execution,
     Dead,
+    Launched,
     COUNT
 };
 const char* stateName(State s);
@@ -91,6 +92,7 @@ struct Fighter {
     float bufX[kButtonCount] = {}, bufZ[kButtonCount] = {};
     int32_t jumps = 0;    // 0 on the ground, 1 after a jump, 2 after the second one
     int32_t airDash = 0;  // spent until landing
+    int32_t hover = 0;    // ticks of slow falling left while trading blows in the air
     int32_t held = 0;
     float stickX = 0, stickZ = 0;
 };
@@ -144,7 +146,10 @@ enum class EventType : int32_t {
     Absorb,
     Unblockable,
     Death,
-    StepRun
+    StepRun,
+    Launch,
+    Slam,
+    AirTech
 };
 struct Event {
     EventType type;
