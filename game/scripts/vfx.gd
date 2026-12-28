@@ -9,7 +9,7 @@ var _rings: Array[MeshInstance3D] = []
 var _ring_next := 0
 var _light := OmniLight3D.new()
 var _trail_mesh: Array[ImmediateMesh] = []
-var _trail: Array[Array] = [[], []]
+var _trail: Array[Array] = [[], [], [], []]
 
 
 func _ready() -> void:
@@ -40,7 +40,7 @@ func _ready() -> void:
 	_light.omni_range = 6.0
 	_light.light_energy = 0.0
 	add_child(_light)
-	for i in 2:
+	for i in 4:
 		var im := ImmediateMesh.new()
 		var node := MeshInstance3D.new()
 		node.mesh = im

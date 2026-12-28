@@ -112,12 +112,13 @@ ML_JUMP,Saltando + golpe,Jumping + attack
 ML_RIPOSTE,Leve após defesa perfeita,Light after a parry
 ML_KICK,Chute (quebra a guarda),Kick (opens the guard)
 ML_GRAB,Agarrão (vence o bloqueio),Grab (beats a block)
-ML_FEINT,Bloquear durante um golpe pesado cancela o golpe (finta),Blocking during a heavy attack cancels it (feint)
-TIP_1,Toque em defender no instante do golpe para abrir a guarda do inimigo.,Tap guard at the moment of impact to open the enemy's guard.
-TIP_2,Brilho vermelho na arma: não bloqueie. Esquive.,Red glint on the weapon: don't block. Dodge.
-TIP_3,Chute quem só se defende. Agarre quem não solta o escudo.,Kick those who only guard. Grab those who never lower the shield.
-TIP_4,Sem fôlego você fica lento. Afaste-se e respire.,Out of breath you are slow. Step away and breathe.
-TIP_5,Com a guarda do inimigo quebrada e a fúria cheia use a execução.,With the enemy's guard broken and full rage use the execution.
+ML_FEINT,Esquivar no começo de um golpe pesado cancela o golpe (finta),Dodging early in a heavy attack cancels it (feint)
+TIP_1,Pule de novo no ar para o pulo duplo. Dois toques rápidos no pulo avançam.,Jump again in the air for a double jump. Two quick taps dash.
+TIP_2,Toque em defender no instante do golpe para abrir a guarda do inimigo.,Tap guard at the moment of impact to open the enemy's guard.
+TIP_3,Brilho vermelho na arma: não bloqueie. Esquive.,Red glint on the weapon: don't block. Dodge.
+TIP_4,Chute quem só se defende. Agarre quem não solta o escudo.,Kick those who only guard. Grab those who never lower the shield.
+TIP_5,Sem fôlego você fica lento. Afaste-se e respire.,Out of breath you are slow. Step away and breathe.
+TIP_6,Com a guarda do inimigo quebrada e a fúria cheia use a execução.,With the enemy's guard broken and full rage use the execution.
 TR_DUMMY,Boneco,Dummy
 TR_STAND,Parado,Standing
 TR_BLOCK,Defendendo,Guarding

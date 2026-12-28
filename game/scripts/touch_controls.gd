@@ -6,10 +6,10 @@ const REACH := 82.0
 ## Position from the bottom right corner, radius, bit, label.
 const BUTTONS := [
 	[Vector2(-118, -108), 58.0, PlayerInput.LIGHT, "T_LIGHT"], [Vector2(-250, -76), 48.0, PlayerInput.HEAVY, "T_HEAVY"],
-	[Vector2(-92, -238), 48.0, PlayerInput.BLOCK, "T_BLOCK"], [Vector2(-218, -196), 44.0, PlayerInput.DODGE, "T_DODGE"],
-	[Vector2(-362, -62), 36.0, PlayerInput.JUMP, "T_JUMP"], [Vector2(-326, -160), 36.0, PlayerInput.KICK, "T_KICK"],
+	[Vector2(-92, -238), 48.0, PlayerInput.BLOCK, "T_BLOCK"], [Vector2(-218, -196), 48.0, PlayerInput.JUMP, "T_JUMP"],
+	[Vector2(-362, -70), 46.0, PlayerInput.DODGE, "T_DODGE"], [Vector2(-326, -170), 36.0, PlayerInput.KICK, "T_KICK"],
 	[Vector2(-300, -252), 36.0, PlayerInput.GRAB, "T_GRAB"], [Vector2(-196, -300), 36.0, PlayerInput.CHARGE, "T_CHARGE"],
-	[Vector2(-72, -350), 40.0, PlayerInput.EXEC, "T_EXEC"], [Vector2(-416, -156), 32.0, PlayerInput.BREATH, "T_BREATH"],
+	[Vector2(-72, -350), 40.0, PlayerInput.EXEC, "T_EXEC"], [Vector2(-416, -170), 32.0, PlayerInput.BREATH, "T_BREATH"],
 ]
 
 signal pause_pressed

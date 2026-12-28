@@ -15,15 +15,15 @@ const BREATH := 512
 const SPRINT := 1024
 
 const KEYS := {
-	KEY_J: LIGHT, KEY_K: HEAVY, KEY_L: BLOCK, KEY_SPACE: DODGE, KEY_I: CHARGE, KEY_U: KICK, KEY_O: GRAB, KEY_H: EXEC,
-	KEY_E: HEAVY, KEY_R: CHARGE, KEY_F: KICK, KEY_G: GRAB, KEY_Q: EXEC, KEY_C: BREATH, KEY_V: JUMP, KEY_SHIFT: SPRINT,
+	KEY_J: LIGHT, KEY_K: HEAVY, KEY_L: BLOCK, KEY_SPACE: JUMP, KEY_I: CHARGE, KEY_U: KICK, KEY_O: GRAB, KEY_H: EXEC,
+	KEY_E: HEAVY, KEY_R: CHARGE, KEY_F: KICK, KEY_G: GRAB, KEY_Q: EXEC, KEY_C: BREATH, KEY_V: DODGE, KEY_SHIFT: DODGE | SPRINT,
 }
 const MOUSE := {MOUSE_BUTTON_LEFT: LIGHT, MOUSE_BUTTON_RIGHT: BLOCK, MOUSE_BUTTON_MIDDLE: HEAVY}
 
 ## Shown in the interface: [action key, keyboard, gamepad].
 const LABELS := [
 	["A_MOVE", "WASD", "LS"], ["A_LIGHT", "Mouse 1 / J", "X"], ["A_HEAVY", "E / K", "Y"], ["A_BLOCK", "Mouse 2 / L", "LB"],
-	["A_DODGE", "Espaço|Space", "B"], ["A_JUMP", "V", "A"], ["A_CHARGE", "R / I", "RB"], ["A_KICK", "F / U", "Y + B"],
+	["A_JUMP", "Espaço|Space", "A"], ["A_DODGE", "Shift / V", "B"], ["A_CHARGE", "R / I", "RB"], ["A_KICK", "F / U", "Y + B"],
 	["A_GRAB", "G / O", "X + A"], ["A_EXEC", "Q / H", "LT + Y"], ["A_BREATH", "C", "LT + A"], ["A_SPRINT", "Shift", "L3"],
 ]
 

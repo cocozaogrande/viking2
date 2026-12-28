@@ -26,7 +26,8 @@ constexpr uint32_t allowedFrom(State s) {
             return kStruck | bit(State::Idle) | bit(State::Block) | bit(State::Recovery) |
                    bit(State::Blockstun);
         case State::Jump:
-            return kStruck | bit(State::Startup) | bit(State::Recovery);
+            return kStruck | bit(State::Startup) | bit(State::Recovery) | bit(State::Jump) |
+                   bit(State::Dodge) | bit(State::Charge);
         case State::Startup:
             return kStruck | bit(State::Active) | bit(State::Dodge) | bit(State::Recovery);
         case State::Active:
@@ -36,7 +37,8 @@ constexpr uint32_t allowedFrom(State s) {
         case State::Charge:
             return kStruck | bit(State::Startup) | bit(State::Recovery) | bit(State::Parry);
         case State::Dodge:
-            return kStruck | bit(State::Idle) | bit(State::Dodge);
+            return kStruck | bit(State::Idle) | bit(State::Dodge) | bit(State::Jump) | bit(State::Startup) |
+                   bit(State::Charge) | bit(State::Parry);
         case State::Hitstun:
             return kStruck | bit(State::Idle);
         case State::Blockstun:
@@ -58,6 +60,8 @@ constexpr uint32_t allowedFrom(State s) {
             return 0;
     }
 }
+
+constexpr float kLedge = 0.35f;  // how far below the top a foot still catches the edge
 
 int ticks(float v) { return static_cast<int>(v + 0.5f); }
 
@@ -180,6 +184,25 @@ struct Sim {
         emit(EventType::Dodge, self, -1, f.pos, f.dodgeDir, Zone::Torso, f.dodgeDist);
     }
 
+    float jumpSpeed() const { return 2 * r.jumpApex / (r.jumpRise * kDt); }
+    // The first jump leaves the ground after a short squat, the second one at once.
+    void startJump(Fighter& f, int self, int count) {
+        Vec3 stick{f.bufX[index(BtnJump)], 0, f.bufZ[index(BtnJump)]};
+        consume(f, BtnJump);
+        enter(f, State::Jump);
+        f.jumps = count;
+        if (count == 2) f.vel.y = jumpSpeed() * 0.85f;
+        if (length(stick) > 0.3f) {
+            Vec3 h = normalized(stick) * r.airSpeed;
+            f.vel.x = h.x;
+            f.vel.z = h.z;
+        } else if (count == 2) {
+            f.vel.x = f.vel.z = 0;
+        }
+        spend(f, self, r.jumpCost);
+        emit(EventType::Jump, self, -1, f.pos, {}, Zone::Torso, static_cast<float>(count));
+    }
+
     void startParry(Fighter& f) {
         int full = gd.weapons[static_cast<int>(f.weapon)].parryWindow;
         f.parryWindow = f.sinceBlockTap < ticks(r.parrySpamTicks) ? ticks(r.parrySpamWindow) : full;
@@ -198,7 +221,7 @@ struct Sim {
                 consume(f, BtnExec);
                 bool open = (o.state == State::Stagger && o.broken) ||
                             (o.hp < r.execHp && o.state != State::Dodge && o.state != State::Knockdown &&
-                             o.state != State::Getup && o.state != State::Grabbed && o.pos.y <= 0);
+                             o.state != State::Getup && o.state != State::Grabbed && !aloft(o));
                 if (open && o.state != State::Dead && flatDist(f.pos, o.pos) <= r.execRange) {
                     execRequest[self] = true;
                     return true;
@@ -226,7 +249,32 @@ struct Sim {
                 return startSlot(f, o, self, Slot::Kick);
             }
         }
-        bool sprinting = length(f.vel) > r.jogSpeed * 1.2f;
+        if (airborne && wants(f, BtnDodge) && !f.airDash && !f.winded) {
+            f.airDash = 1;
+            f.vel.y = 0;
+            startDodge(f, o, self, false);
+            return true;
+        }
+        if (airborne && wants(f, BtnJump) && f.jumps == 1 && f.frame > 3) {
+            // A quick second tap dashes, a later one jumps again.
+            if (f.frame <= 13 && !f.airDash && !f.winded) {
+                f.bufX[index(BtnDodge)] = f.bufX[index(BtnJump)];
+                f.bufZ[index(BtnDodge)] = f.bufZ[index(BtnJump)];
+                consume(f, BtnJump);
+                if (length({f.bufX[index(BtnDodge)], 0, f.bufZ[index(BtnDodge)]}) <= 0.3f) {
+                    Vec3 at = normalized(flat(o.pos - f.pos), fromYaw(f.yaw));
+                    f.bufX[index(BtnDodge)] = at.x;
+                    f.bufZ[index(BtnDodge)] = at.z;
+                }
+                f.airDash = 1;
+                f.vel.y = 0;
+                startDodge(f, o, self, false);
+                return true;
+            }
+            startJump(f, self, 2);
+            return true;
+        }
+        bool sprinting = length(flat(f.vel)) > r.jogSpeed * 1.2f;
         if (wants(f, BtnHeavy)) {
             Intent it = intentFor(f, o, BtnHeavy);
             consume(f, BtnHeavy);
@@ -250,7 +298,6 @@ struct Sim {
                                              : Slot::L1;
             return startSlot(f, o, self, s);
         }
-        if (airborne) return false;
         if (wants(f, BtnCharge) && !f.winded) {
             consume(f, BtnCharge);
             enter(f, State::Charge);
@@ -258,13 +305,8 @@ struct Sim {
             emit(EventType::Charge, self, -1, f.pos, fromYaw(f.yaw));
             return true;
         }
-        if (wants(f, BtnJump)) {
-            consume(f, BtnJump);
-            enter(f, State::Jump);
-            float t = r.jumpTicks * kDt;
-            f.vel.y = 4 * r.jumpApex / t;
-            spend(f, self, r.jumpCost);
-            emit(EventType::Jump, self, -1, f.pos);
+        if (!airborne && wants(f, BtnJump)) {
+            startJump(f, self, 1);
             return true;
         }
         return false;
@@ -274,7 +316,7 @@ struct Sim {
         Fighter& f = w.f[self];
         if (tryActions(self, o)) return;
         State want = State::Idle;
-        if ((f.held & BtnBlock) && !f.berserk && !w.over && f.state == State::Block)
+        if ((f.held & BtnBlock) && !f.berserk && !w.over)
             want = State::Block;
         else if ((f.held & BtnBreath) && !w.over)
             want = State::Breath;
@@ -305,11 +347,14 @@ struct Sim {
                 break;
 
             case State::Jump:
+                if (f.jumps == 1 && f.frame == ticks(r.jumpSquat)) f.vel.y = jumpSpeed();
+                // Letting go early makes a lower jump.
+                if (f.frame > 5 && f.vel.y > 3 && !(f.held & BtnJump)) f.vel.y *= 0.72f;
                 tryActions(self, o);
                 break;
 
             case State::Startup: {
-                bool feintable = m->cls == MoveClass::Heavy && f.pos.y <= 0;
+                bool feintable = m->cls == MoveClass::Heavy && !aloft(f);
                 if (feintable && f.frame < ticks(r.feintBefore) && wants(f, BtnDodge)) {
                     emit(EventType::Feint, self, f.move, f.pos);
                     if (intentFor(f, o, BtnDodge) != Intent::Neutral && !f.winded) {
@@ -387,6 +432,17 @@ struct Sim {
                     startDodge(f, o, self, true);
                     break;
                 }
+                if (f.frame >= busy && aloft(f)) {
+                    enter(f, State::Jump);
+                    f.jumps = std::max(f.jumps, 1);
+                    f.frame = ticks(r.jumpSquat) + 1;
+                    break;
+                }
+                // The end of a dash flows into the next action.
+                if (f.frame >= busy && !aloft(f) &&
+                    (wants(f, BtnJump) || wants(f, BtnLight) || wants(f, BtnHeavy) || wants(f, BtnCharge)) &&
+                    tryActions(self, o))
+                    break;
                 if (f.frame >= end) {
                     enter(f, State::Idle);
                     settle(self, o);
@@ -533,7 +589,7 @@ struct Sim {
         a.yaw = yawOf(d);
         v.yaw = yawOf(d * -1.0f);
         a.vel = v.vel = a.push = v.push = {};
-        a.pos.y = v.pos.y = 0;
+        a.pos.y = v.pos.y = floorAt(a.pos);
         enter(a, State::Execution);
         enter(v, State::Execution);
         a.performer = 1;
@@ -618,7 +674,13 @@ struct Sim {
             target = dir * (top * mag);
         }
         Vec3 hv = flat(f.vel);
-        if (f.pos.y <= 0 && f.vel.y <= 0) {
+        if (f.state == State::Jump) {
+            if (mag > 0.2f) {
+                Vec3 dv = normalized(stick) * (r.airSpeed * mag) - hv;
+                float l = length(dv), rate = r.airAccel * kDt;
+                hv = l <= rate ? hv + dv : hv + dv * (rate / l);
+            }
+        } else if (!aloft(f) && f.vel.y <= 0) {
             float rate = r.jogSpeed / (length(target) > length(hv) ? r.accelTime : r.stopTime) * kDt;
             Vec3 dv = target - hv;
             float l = length(dv);
@@ -644,32 +706,46 @@ struct Sim {
         }
         if (f.state == State::Charge && f.frame >= ticks(r.chargeStartup))
             advance(fwd, r.chargeDist / r.chargeTravel, 1.1f);
+        // A dash or lunge in the air flies level, the lunge homing on the height of the target.
+        bool level =
+            (f.state == State::Dodge && f.airDash && f.frame < ticks(r.dodgeStartup + r.dodgeInvuln)) ||
+            (f.state == State::Charge && aloft(f));
+        if (f.state == State::Charge && aloft(f)) f.pos.y += (std::max(o.pos.y, 0.0f) - f.pos.y) * 0.12f;
 
         f.pos += f.push * kDt;
         f.push = f.push * (1.0f - kPushRate * kDt);
 
-        if (f.pos.y > 0 || f.vel.y > 0) {
-            float t = r.jumpTicks * kDt;
+        float floor = floorAt(f.pos);
+        if (level) {
+            f.vel.y = 0;
+            f.pos.y = std::max(f.pos.y, floor);
+        } else if (f.pos.y > floor || f.vel.y > 0) {
             f.pos.y += f.vel.y * kDt;
-            f.vel.y -= 8 * r.jumpApex / (t * t) * kDt;
-            if (f.pos.y <= 0) {
-                f.pos.y = 0;
+            float g = jumpSpeed() / (r.jumpRise * kDt);
+            if (f.vel.y < 0) g *= r.fallMul;
+            // A short hang at the top.
+            if (std::abs(f.vel.y) < 3.0f && f.state == State::Jump) g *= 0.6f;
+            f.vel.y -= g * kDt;
+            if (f.pos.y <= floor && f.vel.y <= 0) {
+                f.pos.y = floor;
                 f.vel.y = 0;
                 emit(EventType::Land, self, -1, f.pos);
                 if (f.state == State::Jump) recover(f, ticks(r.landTicks));
             }
         }
+        if (f.pos.y <= floor && f.vel.y <= 0 && f.state != State::Jump) f.jumps = f.airDash = 0;
     }
 
     void separateAndBound() {
         Fighter &a = w.f[0], &b = w.f[1];
         auto solid = [](const Fighter& f) {
-            return f.state != State::Dead && f.state != State::Knockdown && f.pos.y < 0.9f;
+            // A dash slips past the other fighter.
+            return f.state != State::Dead && f.state != State::Knockdown && f.state != State::Dodge;
         };
         float limit = r.arenaRadius - r.bodyRadius;
         // A second pass lets a fighter pinned to the wall push the other one back.
         for (int pass = 0; pass < 2; ++pass) {
-            if (solid(a) && solid(b)) {
+            if (solid(a) && solid(b) && std::abs(a.pos.y - b.pos.y) < 1.5f) {
                 Vec3 d = flat(b.pos - a.pos);
                 float dist = length(d), want = 2 * r.bodyRadius;
                 if (dist < want) {
@@ -679,6 +755,15 @@ struct Sim {
                 }
             }
             for (Fighter& f : w.f) {
+                for (const Platform& p : kPlatforms) {
+                    Vec3 d{f.pos.x - p.x, 0, f.pos.z - p.z};
+                    float away = length(d), want = p.radius + r.bodyRadius * 0.6f;
+                    if (f.pos.y < p.height - kLedge && away < want) {
+                        Vec3 n = normalized(d, {1, 0, 0}) * want;
+                        f.pos.x = p.x + n.x;
+                        f.pos.z = p.z + n.z;
+                    }
+                }
                 float l = length(flat(f.pos));
                 if (l > limit) {
                     f.pos.x *= limit / l;
@@ -711,14 +796,19 @@ struct Sim {
 
     Candidate sweep(int self) {
         Fighter& f = w.f[self];
-        const Fighter& o = w.f[1 - self];
+        Fighter o = w.f[1 - self];
+        // A cut at the place a dash has just left still counts as dodged at the last moment.
+        if (o.state == State::Dodge && evading(o))
+            o.pos -= o.dodgeDir *
+                     (o.dodgeDist * static_cast<float>(o.frame) / ticks(r.dodgeStartup + r.dodgeInvuln));
         Candidate c;
         const Move* m = moveOf(f);
         if (f.state != State::Active || f.contact != Contact::None || !m || m->cls == MoveClass::Counter)
             return c;
         if (m->cls == MoveClass::Grab) {
             Vec3 to = flat(o.pos - f.pos);
-            c.hit = length(to) <= r.grabRange && dot(normalized(to), fromYaw(f.yaw)) > 0.6f && o.pos.y < 0.3f;
+            c.hit = length(to) <= r.grabRange && dot(normalized(to), fromYaw(f.yaw)) > 0.6f &&
+                    std::abs(o.pos.y - f.pos.y) < 0.3f;
             c.point = o.pos + Vec3{0, 1.2f, 0};
             return c;
         }
@@ -850,8 +940,8 @@ struct Sim {
         }
         bool guarding = v0.state == State::Block || v0.state == State::Parry || v0.state == State::Blockstun;
         bool openGuard = m.cls == MoveClass::Kick && guarding;
-        bool down = m.reaction == Reaction::Knockdown || v0.pos.y > 0.05f || v.combo >= ticks(r.maxCombo);
-        if (haft && m.reaction == Reaction::Knockdown && v0.pos.y <= 0.05f && v.combo < ticks(r.maxCombo))
+        bool down = m.reaction == Reaction::Knockdown || aloft(v0) || v.combo >= ticks(r.maxCombo);
+        if (haft && m.reaction == Reaction::Knockdown && !aloft(v0) && v.combo < ticks(r.maxCombo))
             down = false;
         if (down) {
             enter(v, State::Knockdown);
@@ -1152,6 +1242,15 @@ uint64_t hashWorld(const World& w) {
     uint64_t h = 1469598103934665603ull;
     for (unsigned char b : bytes) h = (h ^ b) * 1099511628211ull;
     return h;
+}
+
+float floorAt(Vec3 p) {
+    float y = 0;
+    for (const Platform& s : kPlatforms) {
+        float dx = p.x - s.x, dz = p.z - s.z;
+        if (dx * dx + dz * dz < s.radius * s.radius && p.y >= s.height - kLedge) y = std::max(y, s.height);
+    }
+    return y;
 }
 
 }  // namespace skj

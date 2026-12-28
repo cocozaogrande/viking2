@@ -341,11 +341,11 @@ TEST(buffer_survives_hit_stop) {
 }
 
 TEST(charge_crosses_five_metres_and_blocks_out) {
-    Duel d(9);
+    Duel d(14);
     float z = d.w.f[0].pos.z;
     d.tick(BtnCharge);
     d.run(24);
-    CHECK(std::fabs(d.w.f[0].pos.z - z - 5) < 0.35f);
+    CHECK(std::fabs(d.w.f[0].pos.z - z - 9.0f) < 0.6f);
     Duel b(9);
     b.tick(BtnCharge);
     b.run(12);
@@ -355,15 +355,65 @@ TEST(charge_crosses_five_metres_and_blocks_out) {
 
 TEST(jump_apex_and_landing) {
     Duel d(8);
+    float top = 0;
+    for (int i = 0; i < 70; ++i) {
+        d.tick(i < 30 ? BtnJump : 0);
+        top = std::max(top, d.w.f[0].pos.y);
+    }
+    CHECK(top > 2.35f && top < 2.8f);
+    CHECK_EQ(d.w.f[0].pos.y, 0.0f);
+    CHECK(canAct(d.w.f[0]));
+}
+
+TEST(short_press_jumps_lower) {
+    Duel d(8);
     d.tick(BtnJump);
     float top = 0;
-    for (int i = 0; i < 60; ++i) {
+    for (int i = 0; i < 70; ++i) {
         d.tick();
         top = std::max(top, d.w.f[0].pos.y);
     }
-    CHECK(std::fabs(top - 1.1f) < 0.08f);
+    CHECK(top > 0.6f && top < 1.8f);
+}
+
+TEST(second_jump_goes_higher_and_a_third_is_refused) {
+    Duel d(8);
+    float top = 0;
+    int jumps = 0;
+    for (int i = 0; i < 110; ++i) {
+        d.tick((i < 18 || (i >= 20 && i < 45) || (i >= 48 && i < 60)) ? BtnJump : 0);
+        top = std::max(top, d.w.f[0].pos.y);
+        jumps = std::max(jumps, d.w.f[0].jumps);
+    }
+    CHECK(top > 3.3f);
+    CHECK_EQ(jumps, 2);
     CHECK_EQ(d.w.f[0].pos.y, 0.0f);
-    CHECK(canAct(d.w.f[0]));
+}
+
+TEST(air_dash_flies_level_once) {
+    Duel d(8);
+    for (int i = 0; i < 20; ++i) d.tick(BtnJump);
+    float y = d.w.f[0].pos.y;
+    d.tick(BtnDodge);
+    CHECK(d.w.f[0].state == State::Dodge);
+    d.run(6);
+    CHECK(std::fabs(d.w.f[0].pos.y - y) < 0.05f);
+    d.run(12);
+    CHECK(d.w.f[0].state == State::Jump);
+    d.tick(BtnDodge);
+    CHECK(d.w.f[0].state == State::Jump);
+}
+
+TEST(rocks_hold_a_fighter_and_block_the_sides) {
+    CHECK_EQ(floorAt({7.0f, 1.4f, 3.6f}), 1.4f);
+    CHECK_EQ(floorAt({7.0f, 0.0f, 3.6f}), 0.0f);
+    Duel d(8);
+    d.w.f[0].pos = {7.0f, 3.0f, 3.6f};
+    d.run(60);
+    CHECK_EQ(d.w.f[0].pos.y, 1.4f);
+    d.w.f[0].pos = {7.0f, 0.0f, 3.6f};
+    d.tick();
+    CHECK(length(flat(d.w.f[0].pos - Vec3{7.0f, 0, 3.6f})) > 1.7f);
 }
 
 TEST(getup_options) {

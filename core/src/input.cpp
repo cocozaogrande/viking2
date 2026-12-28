@@ -24,7 +24,13 @@ InputFrame simpleAssist(const GameData& gd, const World& w, int self, InputFrame
     const Fighter &me = w.f[self], &o = w.f[1 - self];
     bool pressed =
         (raw.buttons & BtnLight) && !(me.held & (BtnLight | BtnHeavy | BtnKick | BtnCharge | BtnExec));
-    if (!pressed || me.pos.y > 0 || me.riposte > 0) return raw;
+    // A held Light that was turned into another action must not count as a new Light press.
+    uint16_t turned = static_cast<uint16_t>(me.held & (BtnHeavy | BtnKick | BtnCharge | BtnExec));
+    if ((raw.buttons & BtnLight) && !(me.held & BtnLight) && turned && !(raw.buttons & turned)) {
+        raw.buttons = static_cast<uint16_t>((raw.buttons & ~BtnLight) | turned);
+        return raw;
+    }
+    if (!pressed || me.state == State::Jump || me.riposte > 0) return raw;
     auto swap = [&](Button b, bool neutral) {
         raw.buttons = static_cast<uint16_t>((raw.buttons & ~BtnLight) | b);
         if (neutral) raw.mx = raw.mz = 0;

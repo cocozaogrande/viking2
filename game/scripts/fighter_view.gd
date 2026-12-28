@@ -100,6 +100,18 @@ class Pose:
 		return x.slerp(y, clampf(t, 0.0, 1.0)) if x.distance_squared_to(y) > 1e-8 else y
 
 
+# Legs, cloak and landing.
+var _stride := 0.0
+var _torso := Vector2(0.2, 0.15)
+var _elbow := {}
+var _free := 0.0
+var _depth := {}
+var _hang := 0.0  # seconds since the feet left the ground
+var _cloak := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var _cloak_speed := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+var _last_vel := Vector3.ZERO
+
+
 func setup(duel: SkjaldDuel, id: String) -> void:
 	_duel = duel
 	fighter_id = id
@@ -135,6 +147,7 @@ func setup(duel: SkjaldDuel, id: String) -> void:
 			var b: Vector3 = _rest[limb[1] + "." + side]
 			var c: Vector3 = _rest[limb[2] + "." + side]
 			_limbs[limb[0] + "." + side] = {"a": (b - a).length(), "b": (c - b).length(), "da": (b - a).normalized(), "db": (c - b).normalized()}
+	_torso = Vector2(absf(_rest["upperarm.L"].x) - 0.01, 0.155 if id == "torvald" else 0.14)
 	_pose = _guard()
 	_shown = _pose
 
@@ -221,6 +234,10 @@ func update_view(s: Dictionary, foe: Dictionary, dt: float, over: bool) -> void:
 	_flinch_speed += (-_flinch * 190.0 - _flinch_speed * 17.0) * dt
 	_flinch += _flinch_speed * dt
 	_recoil = move_toward(_recoil, 0.0, dt * 5.0)
+	if _hang > 0.0:
+		_hang -= dt
+	if s.pos.y > s.floor + 0.25:
+		_hang = 0.22
 	_solve(_shown, s, dt)
 
 
@@ -274,7 +291,20 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 		p.hips.y -= 0.02 * clampf(speed, 0, 2) - 0.018 * absf(sin(_phase))
 		p.chest_rot.y += 0.07 * sin(_phase)
 		if weapon_name == "dane_axe":
-			p.grip = p.grip.lerp(Vector3(-0.2, 1.0, 0.28), run)
+			p.grip = p.grip.lerp(Vector3(-0.24, 0.98, 0.26), run)
+			p.blade = Pose._arc(p.blade, Vector3(0.45, 0.35, -0.82), run)
+		else:
+			# Blade trailing, shield tucked, body thrown forward.
+			p.grip = p.grip.lerp(Vector3(-0.46, 0.86, -0.22 + 0.10 * sin(_phase)), run)
+			p.blade = Pose._arc(p.blade, Vector3(-0.35, -0.05, -0.94), run)
+			p.shield = p.shield.lerp(Vector3(0.36, 1.08, 0.26 - 0.05 * sin(_phase)), run)
+			p.shield_face = Pose._arc(p.shield_face, Vector3(0.75, 0.1, 0.66), run)
+		var sprint := clampf((local_vel.z - 4.0) / 4.0, 0.0, 1.0)
+		p.chest_rot.x += 0.30 * sprint
+		p.head_rot.x -= 0.22 * sprint
+		p.hips.y -= 0.05 * sprint
+		p.hips_rot.z -= clampf(local_vel.x * 0.035, -0.22, 0.22)
+		p.chest_rot.z -= clampf(local_vel.x * 0.05, -0.32, 0.32)
 	if s.broken == false and s.berserk > 0:
 		p.chest_rot.x += 0.12
 		p.head_rot.x -= 0.1
@@ -283,7 +313,10 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 			if s.move >= 0:
 				_attack(p, s)
 			else:
-				p.hips.y -= 0.05
+				# The knees take the landing.
+				var soak := sin(clampf(1.0 - s.frame / 12.0, 0.0, 1.0) * PI * 0.5) if _hang > 0.0 else 0.0
+				p.hips.y -= 0.05 + 0.30 * soak
+				p.chest_rot.x += 0.35 * soak
 		"Block", "Blockstun": _block(p, s, state == "Blockstun")
 		"Parry": _parry(p, s)
 		"Dodge": _dodge(p, s)
@@ -295,12 +328,7 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 			p.blade = Vector3(-0.1, -0.75, 0.6) if weapon_name == "sword" else Vector3(0.3, 0.9, 0.1)
 			p.shield = Vector3(0.36, 0.82, 0.2)
 			p.shield_face = Vector3(0.7, 0.0, 0.7)
-		"Jump":
-			p.planted = 0.0
-			p.foot_l = Vector3(0.12, 0.28, 0.16)
-			p.foot_r = Vector3(-0.13, 0.16, -0.2)
-			p.hips.y = 0.0
-			p.chest_rot.x += 0.15
+		"Jump": _jump(p, s, local_vel)
 		"Hitstun":
 			var k := 1.0 - _u(s, "stun")
 			p.chest_rot += Vector3(-0.42 * k, 0.25 * k, 0.1 * k)
@@ -537,20 +565,54 @@ func _stagger(p: Pose, s: Dictionary) -> void:
 	p.shield_face = Pose._arc(p.shield_face, Vector3(0.9, -0.1, 0.4), k)
 
 
+## Squat, stretch, tuck at the top, reach for the ground.
+func _jump(p: Pose, s: Dictionary, vel: Vector3) -> void:
+	if s.jumps == 1 and s.frame < 3.0:
+		p.hips.y -= 0.34
+		p.chest_rot.x += 0.45
+		p.grip += Vector3(-0.10, -0.25, -0.30)
+		p.shield += Vector3(0.12, -0.25, -0.20)
+		return
+	p.planted = 0.0
+	var rise := clampf(s.vel.y / 14.0, -1.0, 1.0)
+	var up := maxf(0.0, rise)
+	var down := maxf(0.0, -rise)
+	var tuck := 1.0 - smoothstep(0.0, 0.7, absf(rise))
+	var ahead := clampf(vel.z / 7.0, -1.0, 1.0)
+	p.hips.y = 0.02
+	p.foot_l = Vector3(0.13, 0.05 + 0.42 * tuck + 0.22 * up, 0.16 + 0.22 * tuck * ahead + 0.12 * down)
+	p.foot_r = Vector3(-0.14, 0.02 + 0.30 * tuck, -0.30 * ahead - 0.18 * up - 0.10 * tuck)
+	p.chest_rot = Vector3(0.12 + 0.30 * tuck * maxf(0.2, ahead) - 0.12 * up, -0.25, -0.06 * vel.x)
+	p.hips_rot = Vector3(0.10 * ahead, -0.2, -0.04 * vel.x)
+	p.head_rot.x = 0.25 * down
+	if weapon_name == "sword":
+		p.grip = Vector3(-0.50, 1.22 + 0.22 * down, -0.02 - 0.12 * up)
+		p.blade = Vector3(-0.35, 0.55, -0.55)
+		p.shield = Vector3(0.42, 1.16 + 0.12 * down, 0.26)
+		p.shield_face = Vector3(0.7, 0.1, 0.7)
+	else:
+		p.grip = Vector3(-0.24, 1.28 + 0.12 * down, 0.30)
+		p.blade = Vector3(0.35, 0.6, -0.55)
+
+
+## A flat, fast burst: the body leans into the travel and the legs trail.
 func _dodge(p: Pose, s: Dictionary) -> void:
 	var dir: Vector3 = basis.inverse() * s.dodge_dir
-	var t: float = clampf(s.frame / 22.0, 0.0, 1.0)
-	var push := sin(t * PI)
-	p.hips += Vector3(dir.x * 0.1, -0.16 * push, dir.z * 0.1 * push)
-	p.chest_rot += Vector3(0.24 * dir.z, 0, -0.34 * dir.x) * push
-	p.hips_rot.z = -0.14 * dir.x * push
-	if s.dodge_roll:
-		var r: float = clampf(s.frame / 26.0, 0.0, 1.0)
-		p.planted = 0.0
-		p.hips.y = -0.48 * sin(r * PI)
-		p.chest_rot = Vector3(0.95 * sin(r * PI), 0, 0)
-		p.foot_l = Vector3(0.12, 0.0, 0.2)
-		p.foot_r = Vector3(-0.12, 0.0, -0.1)
+	var t: float = clampf(s.frame / 14.0, 0.0, 1.0)
+	var push := sin(pow(t, 0.7) * PI)
+	p.planted = 0.0
+	p.hips += Vector3(dir.x * 0.06, -0.20 * push, dir.z * 0.06)
+	p.chest_rot = Vector3(0.12 + 0.55 * dir.z * push, -0.3 * dir.x, -0.55 * dir.x * push)
+	p.hips_rot = Vector3(0.22 * dir.z * push, 0.0, -0.30 * dir.x * push)
+	p.head_rot.x = -0.25 * dir.z * push
+	var trail := Vector3(dir.x, 0, dir.z) * -0.40 * push
+	p.foot_l = Vector3(0.14, 0.05 * push, 0.18) + trail * (0.35 if dir.x > 0.0 else 1.0) + Vector3(0, 0.12, 0) * push
+	p.foot_r = Vector3(-0.15, 0.02, -0.16) + trail * (1.0 if dir.x > 0.0 else 0.35) + Vector3(0, 0.03, 0) * push
+	if weapon_name == "sword":
+		p.grip = Vector3(-0.46, 0.94, -0.16 * dir.z)
+		p.blade = Vector3(-0.3, 0.05, -0.9)
+		p.shield = Vector3(0.36, 1.12, 0.30)
+		p.shield_face = Vector3(0.6, 0.1, 0.8)
 
 
 func _charge(p: Pose, s: Dictionary) -> void:
@@ -637,6 +699,8 @@ func _step_feet(p: Pose, s: Dictionary, dt: float) -> Array[Vector3]:
 	var speed := vel.length()
 	_phase += dt * (3.0 + speed * 2.3) if speed > 0.4 else 0.0
 	var home := [p.foot_l, p.foot_r]
+	if speed > 4.2 and p.planted > 0.5 and state in ["Move", "Idle", "Charge"]:
+		return _run_feet(vel, speed, dt)
 	var out: Array[Vector3] = []
 	var span := clampf(0.26 - speed * 0.02, 0.11, 0.24)
 	for i in 2:
@@ -679,9 +743,55 @@ func _step_feet(p: Pose, s: Dictionary, dt: float) -> Array[Vector3]:
 			f.yaw = rotation.y
 			f.t = 1.0
 		var local := to_local(f.at)
-		local.y = -position.y * p.planted + f.lifted
+		local.y = -(position.y - s.floor) * p.planted + f.lifted
 		out.append(Vector3(home[i]).lerp(local, p.planted))
 	return out
+
+
+## A run is one cycle: each foot sweeps back at exactly the ground speed, then swings through high.
+func _run_feet(vel: Vector3, speed: float, dt: float) -> Array[Vector3]:
+	const STANCE := 0.34
+	var period := clampf(3.0 / speed, 0.36, 0.56)
+	var before := _stride
+	_stride = fmod(_stride + dt / period, 1.0)
+	_phase = _stride * TAU
+	var fwd := vel / speed
+	var reach := speed * period * STANCE
+	var side := basis.x
+	var out: Array[Vector3] = []
+	for i in 2:
+		var f: Foot = _feet[i]
+		var u := fmod(_stride + 0.5 * i, 1.0)
+		var along := 0.0
+		if u < STANCE:
+			along = (0.5 - u / STANCE) * reach
+			f.lifted = 0.0
+			if fmod(before + 0.5 * i, 1.0) > u:
+				Sfx.step(position, speed)
+		else:
+			var w := (u - STANCE) / (1.0 - STANCE)
+			along = (smoothstep(0.0, 1.0, w) - 0.5) * reach
+			f.lifted = sin(pow(w, 0.75) * PI) * clampf(speed * 0.05, 0.2, 0.42)
+		f.t = 0.99  # hands over to stepping at the next stop
+		f.span = 0.16
+		f.at = position + fwd * (along + 0.05) + side * (0.09 if i == 0 else -0.09)
+		f.from = f.at
+		f.to = f.at
+		f.yaw = lerp_angle(f.yaw, atan2(fwd.x, fwd.z) if fwd.dot(basis.z) > -0.3 else rotation.y, minf(1.0, dt * 14.0))
+		f.ready = true
+		var local := to_local(f.at)
+		local.y = f.lifted
+		out.append(local)
+	return out
+
+
+## For tests: how deep the elbows and wrists sit inside the torso, 0 to 1.
+func arm_depth() -> float:
+	var deep := 0.0
+	for side: String in ["L", "R"]:
+		for joint: String in ["forearm.", "hand."]:
+			deep = maxf(deep, _depth.get(joint + side, 0.0))
+	return deep
 
 
 ## For tests: whether a foot carries weight, and where its bone is.
@@ -740,6 +850,29 @@ func _hand(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3) -> T
 	return Transform3D(frame, grip - frame * (g.offset as Vector3))
 
 
+## How far a point lies inside the torso (0 outside), measured in the frame of the chest.
+func _inside(at: Vector3, chest: Basis, wide: float) -> float:
+	var q := chest.inverse() * (at - (_global["chest"] as Transform3D).origin)
+	if q.y > 0.30 or q.y < -0.42:
+		return 0.0
+	return maxf(0.0, 1.0 - Vector2(q.x / (_torso.x * wide), (q.z - 0.01) / (_torso.y * wide)).length())
+
+
+## Moves a point out of the torso, toward the front or the side it is on.
+func _clear(at: Vector3, chest: Basis, side: float) -> Vector3:
+	var origin: Vector3 = (_global["chest"] as Transform3D).origin
+	var q := chest.inverse() * (at - origin)
+	if q.y > 0.34 or q.y < -0.45:
+		return at
+	var a := _torso.x + 0.05
+	var b := _torso.y + 0.07
+	var l := Vector2(q.x / a, q.z / b)
+	if l.length() >= 1.0:
+		return at
+	l = (l + Vector2(side * 0.25, 0.25 if q.z > -0.05 else -0.1)).normalized()
+	return origin + chest * Vector3(l.x * a, q.y, l.y * b)
+
+
 func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest: Basis) -> Vector3:
 	var out := 1.0 if side == "L" else -1.0
 	var clav := "clavicle." + side
@@ -747,18 +880,66 @@ func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest
 	var shoulder := _child("upperarm." + side, clav)
 	# Shoulders follow far reaches a little instead of leaving a straight, locked arm.
 	var hint := along_hint if along_hint != Vector3.ZERO else (grip - shoulder - chest * Vector3(out * 0.25, -0.25, -0.1))
-	var hand := _hand(side, grip, axis, hint)
-	var reach: float = _limbs["upperarm." + side].a + _limbs["upperarm." + side].b
+	var hand := _hand(side, _clear(grip, chest, out), axis, hint)
+	hand.origin = _clear(hand.origin, chest, out)
+	var l: Dictionary = _limbs["upperarm." + side]
+	var reach: float = l.a + l.b
 	var over := (hand.origin - shoulder).length() - reach * 0.93
 	if over > 0.0:
 		var shift := (hand.origin - shoulder).normalized() * minf(over, 0.09)
 		_global[clav] = Transform3D(chest, _global[clav].origin + shift)
 		shoulder += shift
-	var pole := chest * Vector3(out * 0.65, -1.0, -0.35)
-	var end := _limb("upperarm." + side, "forearm." + side, shoulder, hand.origin, pole, chest)
+	# Swing the elbow around the line from shoulder to hand until the arm is clear of the body.
+	var dir := (hand.origin - shoulder).normalized()
+	var dist: float = clampf((hand.origin - shoulder).length(), absf(l.a - l.b) + 0.02, reach * 0.998)
+	var cosine: float = clampf((l.a * l.a + dist * dist - l.b * l.b) / (2.0 * l.a * dist), -1.0, 1.0)
+	var rest := chest * Vector3(out * 0.75, -0.9, -0.35)
+	rest = (rest - dir * rest.dot(dir)).normalized()
+	var pole := rest
+	var best := INF
+	for turn: float in [0.0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, 1.7, -1.7]:
+		var bend := rest.rotated(dir, turn)
+		var elbow: Vector3 = shoulder + dir * (l.a * cosine) + bend * (l.a * sqrt(1.0 - cosine * cosine))
+		var cost: float = absf(turn) * 0.03 + _inside(elbow, chest, 1.12) * 2.0 + _inside(elbow.lerp(hand.origin, 0.5), chest, 1.12) * 2.0 \
+			+ _inside(elbow.lerp(shoulder, 0.35), chest, 0.95)
+		if cost < best:
+			best = cost
+			pole = bend
+		if turn == 0.0 and cost <= 0.0:
+			break
+	_elbow[side] = pole if not _elbow.has(side) else (_elbow[side] as Vector3).lerp(pole, 0.35)
+	if (_elbow[side] as Vector3).length() < 0.2:
+		_elbow[side] = pole
+	var end := _limb("upperarm." + side, "forearm." + side, shoulder, hand.origin, _elbow[side], chest)
+	_depth["hand." + side] = _inside(end, chest, 1.0)
+	_depth["forearm." + side] = _inside((_global["forearm." + side] as Transform3D).origin, chest, 1.0)
 	hand.origin = end
 	_place("hand." + side, hand.basis, end)
 	return end + hand.basis * (_grip[side].offset as Vector3)
+
+
+## Three hanging links, each a damped spring pushed by the motion of the body.
+func _swing_cloak(s: Dictionary, chest: Basis, dt: float) -> void:
+	var inv := basis.inverse()
+	var vel: Vector3 = inv * (s.vel + (s.dodge_dir * 9.0 if s.state == "Dodge" and s.frame < 14.0 else Vector3.ZERO) + (basis.z * 9.0 if s.state == "Charge" else Vector3.ZERO))
+	var gust := sin(_time * 1.3) * 0.05 + sin(_time * 3.1 + 1.0) * 0.03
+	var lean := chest.get_euler().x
+	var step := minf(dt, 1.0 / 30.0)
+	var frame := chest
+	for i in 3:
+		var k := (i + 1) / 3.0
+		var goal := Vector2(clampf(vel.z * 0.10 + vel.y * -0.05, -0.15, 1.25) * (0.75 + 0.25 * k) + 0.05 + gust * k, clampf(vel.x * 0.05, -0.5, 0.5) * k)
+		var x: Vector2 = _cloak[i]
+		var speed: Vector2 = _cloak_speed[i]
+		speed += ((goal - x) * (90.0 - 45.0 * k) - speed * (11.0 - 4.0 * k)) * step
+		x += speed * step
+		# It cannot pass through the back or the legs.
+		x.x = maxf(x.x, -0.02)
+		_cloak[i] = x
+		_cloak_speed[i] = speed
+		frame = Basis(Vector3.UP, chest.get_euler().y * (1.0 - 0.6 * k)) * Basis(Vector3.RIGHT, x.x + maxf(0.0, lean) * (0.7 - 0.6 * k)) * Basis(Vector3.BACK, -x.y)
+		var bone := "cloak%d" % (i + 1)
+		_place(bone, frame, _child(bone, "chest" if i == 0 else "cloak%d" % i))
 
 
 func _solve(p: Pose, s: Dictionary, dt: float) -> void:
@@ -801,6 +982,7 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 		_place("foot." + side, frame, end)
 		_place("toe." + side, Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, toe * -0.4), _child("toe." + side, "foot." + side))
 
+	_swing_cloak(s, chest, dt)
 	var blade := p.blade.normalized()
 	var edge := (p.edge - blade * p.edge.dot(blade)).normalized()
 	var grip := p.grip + Vector3(0, 0, -0.16) * _recoil
@@ -825,7 +1007,17 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 		if s.state == "Grab" or (s.move >= 0 and _duel.move_info(s.move).slot == "GRAB"):
 			_arm("L", shield_at, Vector3(-0.6, 0.6, 0.2), Vector3(0, 0, 1), chest)
 		else:
-			_arm("L", held - blade * 0.34, blade, Vector3.ZERO, chest)
+			# The rear hand slides along the haft to where the arm clears the chest, or lets go.
+			var spot := held - blade * 0.34
+			for slide: float in [0.22, 0.46]:
+				var other := held - blade * slide
+				if (chest.inverse() * other).x + (chest.inverse() * other).z > (chest.inverse() * spot).x + (chest.inverse() * spot).z + 0.03:
+					spot = other
+			var local := chest.inverse() * (spot - (_global["chest"] as Transform3D).origin)
+			var loose: bool = s.state in ["Hitstun", "Stagger", "Knockdown", "Dead", "Dodge", "Grabbed"] or local.x < -0.24 or local.z < 0.02
+			_free = move_toward(_free, 1.0 if loose else 0.0, dt * 9.0)
+			var rest: Vector3 = (_global["chest"] as Transform3D).origin + chest * Vector3(0.44, -0.22, 0.16)
+			_arm("L", spot.lerp(rest, smoothstep(0.0, 1.0, _free)), blade.lerp(chest * Vector3(-0.3, 0.3, 0.9), _free) if _free < 1.0 else chest * Vector3(-0.3, 0.3, 0.9), Vector3.ZERO, chest)
 		weapon.transform = Transform3D(frame, held)
 	weapon_tip = to_global(weapon.transform * Vector3(0, _tip_length, 0))
 	weapon_base = to_global(weapon.transform * Vector3(0, _tip_length * 0.45, 0))
@@ -834,10 +1026,12 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 	var root := Transform3D(Basis(Vector3.RIGHT, p.tilt), Vector3.ZERO)
 	var pivot := Vector3(0, 0.02, -0.12)
 	root.origin = pivot - root.basis * pivot + Vector3(0, p.lift, -0.35 * sin(-p.tilt))
-	if s.state == "Dodge" and s.dodge_roll:
-		var turn := clampf(s.frame / 24.0, 0.0, 1.0) * TAU
-		var axis: Vector3 = Vector3.UP.cross(basis.inverse() * s.dodge_dir).normalized()
-		var centre := Vector3(0, 0.55, 0)
+	if s.state == "Jump" and s.jumps == 2 and s.frame < 24.0:
+		# The second jump is a tucked flip in the direction of travel.
+		var turn := smoothstep(0.0, 1.0, s.frame / 24.0) * TAU
+		var way: Vector3 = basis.inverse() * Vector3(s.vel.x, 0, s.vel.z)
+		var axis := Vector3.UP.cross(way).normalized() if way.length() > 1.0 else Vector3.RIGHT
+		var centre := Vector3(0, 0.95, 0)
 		root = Transform3D(Basis(axis, turn), Vector3.ZERO)
 		root.origin = centre - root.basis * centre
 	for item: Node3D in [weapon, shield]:

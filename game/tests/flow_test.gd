@@ -144,7 +144,7 @@ func _duel() -> void:
 
 func _latency() -> void:
 	var worst := 0
-	for wanted: Array in [[KEY_J, "light"], [KEY_K, "heavy"], [KEY_SPACE, "dodge"], [KEY_L, "block"], [KEY_F, "kick"]]:
+	for wanted: Array in [[KEY_J, "light"], [KEY_K, "heavy"], [KEY_SPACE, "jump"], [KEY_SHIFT, "dodge"], [KEY_L, "block"], [KEY_F, "kick"]]:
 		game.begin("training", "eirik")
 		for i in 200:
 			await get_tree().process_frame
@@ -221,6 +221,9 @@ func _matches() -> void:
 	game.auto_play = true
 	Settings.values.rounds = 2
 	var executions := 0
+	var clipped := 0
+	var frames := 0
+	var tops := 0.0
 	var slides: Array[float] = []
 	var was_exec := false
 	for m in 6:
@@ -238,6 +241,10 @@ func _matches() -> void:
 				continue
 			for i in 2:
 				var v: FighterView = game.views[i]
+				frames += 1
+				if v.arm_depth() > 0.25:
+					clipped += 1
+				tops = maxf(tops, v.position.y)
 				for k in 2:
 					var id := i * 2 + k
 					var down: bool = v.foot_planted(k)
@@ -251,6 +258,9 @@ func _matches() -> void:
 		check(game.phase == game.Phase.RESULT, "match %d ends" % m)
 		check(game.menus.current() == "result", "results show")
 		check(maxi(game._wins[0], game._wins[1]) == 2, "two rounds win the match")
+	print("arms inside the body in %.2f%% of %d poses; highest jump %.1f m" % [100.0 * clipped / maxf(1, frames), frames, tops])
+	check(clipped < frames * 0.02, "arms stay out of the body")
+	check(tops > 1.5, "the opponent jumps in a match")
 	slides.sort()
 	var p95: float = slides[int(slides.size() * 0.95)]
 	print("executions seen: %d; planted foot drift p50 %.1f cm, p95 %.1f cm, worst %.1f cm" % [

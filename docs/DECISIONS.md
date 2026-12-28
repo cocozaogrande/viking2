@@ -12,3 +12,11 @@
 8. **Voices are synthesised** and tagged PLACEHOLDER. A paid service was connected, but spending needs the owner's word.
 9. **Web build on the `web-dist` branch.** Hosting serves static files and needs no build step.
 10. **Training refills health and fury** so executions can be practised.
+
+## Agility pass
+
+- Space jumps, Shift dashes. Jump 2.5 m, faster fall, lower on a short press, second jump in the air, one air dash. A second tap within
+  13 ticks of the first is a dash, a later one is the second jump, so both moves live on one key.
+- A dash is 4.2 m in 14 ticks and passes through the opponent. Hits are tested against the place it left, which keeps the perfect dodge.
+- Four rocks inside the ring can be climbed (kPlatforms in sim.h, ROCKS in arena.gd: keep them equal).
+- The warriors wear tunics, cloaks and visible hair. No helmets or mail. The armour columns in warriors.csv still drive damage.

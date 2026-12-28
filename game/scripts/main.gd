@@ -49,10 +49,17 @@ var _debug_mesh := ImmediateMesh.new()
 var _frame_time := 0.0
 var _frames := 0
 var _auto_scale := 1.0
+var _auto_step := 0
 var _tip := 0
 
 
 func _ready() -> void:
+	# The engine binds only the keyboard to these.
+	for pair: Array in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+		var press := InputEventJoypadButton.new()
+		press.button_index = pair[1]
+		press.device = -1
+		InputMap.action_add_event(pair[0], press)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var error := duel.load_data("res://data")
 	if error:
@@ -147,12 +154,36 @@ func _seat_crowd() -> void:
 					var arrays := mesh.surface_get_arrays(s)
 					arrays[Mesh.ARRAY_BONES] = null
 					arrays[Mesh.ARRAY_WEIGHTS] = null
+					_thin(arrays)
 					keep.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 					materials.append(mat)
 				parts.append({"mesh": keep, "at": home * n.global_transform, "materials": materials})
 			poses.append({"parts": parts})
 	arena.seat_crowd(poses)
 	arena.apply_quality()
+
+
+## Onlookers stand far away: weld their vertices to a coarse grid and drop the faces that vanish.
+func _thin(arrays: Array) -> void:
+	var pos: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var cells := {}
+	var to := PackedInt32Array()
+	to.resize(pos.size())
+	for i in pos.size():
+		var key := Vector3i((pos[i] / 0.045).round())
+		if not cells.has(key):
+			cells[key] = i
+		to[i] = cells[key]
+	var out := PackedInt32Array()
+	for i in range(0, idx.size(), 3):
+		var a := to[idx[i]]
+		var b := to[idx[i + 1]]
+		var c := to[idx[i + 2]]
+		if a != b and b != c and a != c:
+			out.append_array([a, b, c])
+	if out.size() >= 3:
+		arrays[Mesh.ARRAY_INDEX] = out
 
 
 func _pose_fighter(v: FighterView, i: int, cheer: bool) -> void:
@@ -204,7 +235,7 @@ func _next_round() -> void:
 	if views[0].fighter_id != warrior:
 		views.reverse()
 	var a := BOT if mode == "watch" or auto_play else HUMAN
-	var b := HUMAN if mode == "versus" else (DUMMY if mode == "training" else BOT)
+	var b := HUMAN if mode == "versus" else (DUMMY if mode == "training" and _dummy_mode != 3 else BOT)
 	_start(a, b, Settings.values.difficulty)
 	inputs[0].release_all()
 	inputs[1].release_all()
@@ -222,7 +253,7 @@ func _next_round() -> void:
 	hud.wins = _wins
 	hud.goal = 0 if mode == "training" else int(Settings.values.rounds)
 	hud.want = 0.0
-	_tip = randi() % 5
+	_tip = randi() % 6
 	if mode != "training":
 		hud.banner(tr("ROUND").format([_round]), "", 1.5)
 	Sfx.ui("horn", -5.0)
@@ -391,7 +422,8 @@ func _phases(status: Dictionary) -> void:
 			if status.over:
 				phase = Phase.ROUND_END
 				_phase_time = 0.0
-				_wins[status.winner] += 1
+				if status.winner in [0, 1]:
+					_wins[status.winner] += 1
 				Sfx.duck(2.2)
 				Sfx.set_heat(0.1)
 		Phase.ROUND_END:
@@ -468,8 +500,8 @@ func _event(e: Dictionary) -> void:
 			_call("MSG_DODGE", a, Look.STEEL)
 		"posture_break":
 			Sfx.at("posture_break", pos, quiet + 3.0)
-			vfx.ring(views[foe].chest_position, Color(1.0, 0.35, 0.15), 2.8, 0.4)
-			vfx.sparks(views[foe].chest_position, Vector3.UP, 1.3)
+			vfx.ring(views[a].chest_position, Color(1.0, 0.35, 0.15), 2.8, 0.4)
+			vfx.sparks(views[a].chest_position, Vector3.UP, 1.3)
 			_shake(Vector3.UP, 0.45)
 			duel.camera_kick(-7.0)
 			_call("MSG_BREAK", a, Color(1.0, 0.45, 0.2))
@@ -477,8 +509,8 @@ func _event(e: Dictionary) -> void:
 			Sfx.at("shield_break", pos, quiet + 3.0)
 			vfx.chips(pos, dir, 2.2)
 			vfx.chips(pos, -dir, 1.8)
-			views[foe].lose_shield()
-			_call("MSG_SHIELD", foe, Look.BLOOD.lightened(0.3))
+			views[a].lose_shield()
+			_call("MSG_SHIELD", a, Look.BLOOD.lightened(0.3))
 		"wall_bounce", "wall_splat":
 			Sfx.at("body_fall", pos, quiet)
 			vfx.dust(Vector3(pos.x, 0, pos.z), 1.6)
@@ -493,14 +525,20 @@ func _event(e: Dictionary) -> void:
 				_speed = 1.0
 		"dodge":
 			Sfx.at("whoosh_light", pos, quiet - 8.0, 0.7, 3)
-			vfx.dust(pos, 0.8)
+			vfx.dust(pos, 1.5)
+			vfx.ring(views[a].chest_position, Color(0.75, 0.88, 1.0, 0.5), 1.5, 0.22)
+			if a == 0 and phase == Phase.FIGHT:
+				duel.camera_kick(5.0)
 		"feint":
 			_call("MSG_FEINT", a, Look.STEEL)
 		"jump":
-			vfx.dust(pos, 0.7)
+			vfx.dust(pos, 1.2)
+			if e.amount > 1.5:
+				vfx.ring(pos, Color(0.8, 0.9, 1.0, 0.7), 2.2, 0.28)
+				Sfx.at("whoosh_heavy", pos, quiet - 8.0, 1.3, 3)
 			Sfx.at("effort_" + who, views[a].head_position, quiet - 10.0, 1.1, 3)
 		"land":
-			vfx.dust(pos, 1.0)
+			vfx.dust(pos, 1.6)
 			Sfx.at("step", pos, quiet, 0.75, 4)
 		"grab_start":
 			Sfx.at("hit_mail", pos, quiet - 6.0, 0.8, 3)
@@ -518,7 +556,7 @@ func _event(e: Dictionary) -> void:
 			Sfx.duck(2.6)
 		"execution_contact":
 			Sfx.at("execution", pos, quiet + 4.0)
-			Sfx.at("death_" + views[foe].fighter_id, views[foe].head_position, quiet)
+			Sfx.at("death_" + views[a].fighter_id, views[foe].head_position, quiet)
 			vfx.blood(pos, dir, 1.7)
 			vfx.blood(pos, Vector3.UP, 1.2)
 			_shake(dir, 0.6)
@@ -612,6 +650,8 @@ func _dress_fighter(i: int, dt: float) -> void:
 	if s.state == "Execution" and s.performer:
 		live = s.frame > 84 and s.frame < 102
 	vfx.trail(i, live, v.weapon_tip, v.weapon_base, color, dt)
+	var streak: bool = s.state in ["Dodge", "Charge"] or (s.state == "Jump" and s.jumps == 2 and s.frame < 16)
+	vfx.trail(i + 2, streak, v.chest_position + Vector3(0, 0.25, 0), v.chest_position - Vector3(0, 0.75, 0), Color(0.7, 0.85, 1.0, 0.22), dt)
 	hud.danger_at[i] = camera.unproject_position(v.weapon_tip) if not camera.is_position_behind(v.weapon_tip) else Vector2(-200, -200)
 	# Breath shows in the cold, faster when tired.
 	_breath[i] -= dt * (1.0 + 1.8 * (1.0 - s.stamina / 100.0) + (1.5 if s.berserk > 0 else 0.0))
@@ -656,7 +696,7 @@ func _feedback(dt: float) -> void:
 	if mode == "training":
 		hud.help = "%s [Tab]: %s     %s" % [tr("TR_DUMMY"), tr(["TR_STAND", "TR_BLOCK", "TR_ATTACK", "TR_AI"][_dummy_mode]), tr("TR_HELP")]
 	elif _phase_time < 11.0 and _round == 1:
-		var keys := ["A_LIGHT", "A_HEAVY", "A_BLOCK", "A_DODGE", "A_KICK"]
+		var keys := ["A_JUMP", "A_DODGE", "A_LIGHT", "A_HEAVY", "A_BLOCK", "A_CHARGE"]
 		if Device.last == Device.TOUCH:
 			hud.help = tr("TIP_%d" % (_tip + 1))
 		else:
@@ -695,7 +735,7 @@ func _camera(dt: float, speed: float, frozen: bool, status: Dictionary) -> void:
 			# One look at each fighter before the fight.
 			var v := views[0] if t < 0.25 else views[1]
 			var k := fmod(t, 0.25) / 0.25
-			at = v.position + v.basis.z * 1.75 + v.basis.x * (0.75 - 0.35 * k) + Vector3(0, 1.45, 0)
+			at = v.position + v.basis.z * 1.55 - v.basis.x * (1.25 - 0.3 * k) + Vector3(0, 1.72, 0)
 			look = v.position + Vector3(0, 1.5, 0)
 			fov = 50.0
 		else:
@@ -703,7 +743,7 @@ func _camera(dt: float, speed: float, frozen: bool, status: Dictionary) -> void:
 			at = (mid + side * 6.5 + Vector3(0, 1.1, 0)).lerp(at, e * e)
 			look = (mid + Vector3(0, 1.1, 0)).lerp(look, e)
 	elif phase in [Phase.ROUND_END, Phase.RESULT]:
-		var w: FighterView = views[status.winner] if status.winner >= 0 else views[0]
+		var w: FighterView = views[status.winner] if status.winner in [0, 1] else views[0]
 		var t := _phase_time * 0.22 if phase == Phase.ROUND_END else 0.75 + (_orbit * 0.08)
 		var e := smoothstep(0.5, 1.6, _phase_time) if phase == Phase.ROUND_END else 1.0
 		var from := w.position + w.basis * Vector3(sin(t) * 2.9, 0.85, cos(t) * 2.9)
@@ -734,6 +774,10 @@ func _camera(dt: float, speed: float, frozen: bool, status: Dictionary) -> void:
 		at = at.lerp(mid + side * _ender_side * 3.1 - ahead * 0.6 + Vector3(0, 0.55, 0), e)
 		look = look.lerp(mid + Vector3(0, 1.15, 0), e)
 	at.y = maxf(at.y, arena.height(at.x, at.z) + 0.25)
+	for rock: Array in arena.ROCKS:
+		# Rise over a rock instead of cutting into it.
+		var near := 1.0 - smoothstep(rock[2] + 0.2, rock[2] + 1.3, Vector2(at.x - rock[0], at.z - rock[1]).length())
+		at.y = lerpf(at.y, maxf(at.y, rock[3] + 0.6), near)
 	camera.position = at
 	if at.distance_to(look) > 0.05:
 		camera.look_at(look)
@@ -820,6 +864,10 @@ func _watch_performance(dt: float) -> void:
 	var mean := _frame_time / _frames
 	_frame_time = 0.0
 	_frames = 0
-	if mean > 1.0 / 48.0 and _auto_scale > 0.5 and not auto_play:
-		_auto_scale = maxf(0.5, _auto_scale - 0.12)
+	if mean > 1.0 / 48.0 and not auto_play and (_auto_step < 3 or _auto_scale > 0.5):
+		if _auto_step < 3:
+			_auto_step += 1
+			arena.lighten(_auto_step)
+		if _auto_scale > 0.5:
+			_auto_scale = maxf(0.5, _auto_scale - 0.12)
 		get_viewport().scaling_3d_scale = minf(get_viewport().scaling_3d_scale, _auto_scale)

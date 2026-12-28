@@ -118,7 +118,7 @@ struct Difficulty {
                     X(rollDist) X(dodgeCancelFrac) X(feintBefore) X(feintTicks) X(holdConvert)              \
                         X(chargeStartup) X(chargeTravel) X(chargeRecovery) X(chargeDist) X(walkSpeed)       \
                             X(strafeSpeed) X(jogSpeed) X(sprintSpeed) X(accelTime) X(stopTime) X(jumpApex)  \
-                                X(jumpTicks) X(landTicks) X(knockdownTicks) X(getupTicks) X(getupInvuln) X( \
+                                X(jumpRise) X(jumpSquat) X(fallMul) X(airSpeed) X(airAccel) X(landTicks) X(knockdownTicks) X(getupTicks) X(getupInvuln) X( \
                                     groundHitWindow) X(groundHitMul) X(maxCombo) X(comboDecay) X(scale2)    \
                                     X(scale3) X(scale4) X(scale5) X(zoneHead) X(zoneTorso) X(zoneLimb)      \
                                         X(haftDamageMul) X(haftPostureMul) X(shieldMax) X(shieldPerPosture) \

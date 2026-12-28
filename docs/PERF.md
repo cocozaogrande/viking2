@@ -9,3 +9,19 @@ runs at about 3 FPS, which says nothing about real hardware.
 - When frames take longer than 1/48 s the 3D resolution drops in steps, never below half.
 
 To measure: start training, press F4 and read FPS in each preset at 1920x1080. Record p50 and p95 here.
+
+## Second pass: the web build lagged on a real machine
+
+A recording from a player showed about 22 distinct frames per second. Same scene, 1280x720, medium quality, software renderer
+(no GPU here, so only the ratio means something), mean of four moments of a fight:
+
+| | before | after |
+|---|---|---|
+| time per drawn frame | 736 ms | 225 ms |
+| primitives | 756,000 | 342,000 |
+| draw calls | 324 | 206 |
+
+What changed: shell fur and mail replaced by opaque hair locks and cloth; the crowd is welded to a coarse grid and casts no shadow;
+fewer trees, none casting shadows; medium quality uses one shadow split, no MSAA and 0.8 scale. When the frame rate stays low the game
+now also drops glow, half the grass and half the torches, not only resolution. The effect of each item was not measured separately.
+Not measured: real frame rate on any GPU or phone.

@@ -20,7 +20,8 @@ for s in "LR":
               (f"forearm.{s}", f"upperarm.{s}", f"lowerarm01.{s}____head"), (f"hand.{s}", f"forearm.{s}", f"wrist.{s}____head"),
               (f"thigh.{s}", "hips", f"upperleg01.{s}____head"), (f"shin.{s}", f"thigh.{s}", f"lowerleg01.{s}____head"),
               (f"foot.{s}", f"shin.{s}", f"foot.{s}____head"), (f"toe.{s}", f"foot.{s}", f"toe2-1.{s}____head")]
-ORDER = [b[0] for b in BONES]
+CLOAK = ["cloak1", "cloak2", "cloak3"]  # a hanging chain, moved by springs in the game
+ORDER = [b[0] for b in BONES] + CLOAK
 
 
 def owner(bone):
@@ -87,11 +88,15 @@ class Fighter:
         self.curl_fingers()
         self.bones = [(n, -1 if p is None else ORDER.index(p), self.joint(j)) for n, p, j in BONES]
         self.at = {n: p for n, _, p in self.bones}
+        neck, knee = self.at["neck"], self.at["shin.L"]
+        for i, name in enumerate(CLOAK):
+            y = neck[1] - 0.05 - (neck[1] - 0.05 - knee[1]) * i / 3
+            self.bones.append((name, ORDER.index("chest") if i == 0 else ORDER.index(CLOAK[i - 1]), np.array([0, y, neck[2] - 0.10 - 0.03 * i])))
         self.surfaces = {}
         self.body_n = smooth_normals(self.v, FACES["body"])
 
     def make_weights(self):
-        w = np.zeros((len(self.v), len(BONES)))
+        w = np.zeros((len(self.v), len(ORDER)))
         self.fine = {}
         for bone, pairs in RAW_WEIGHTS.items():
             idx, val = np.array([p[0] for p in pairs], int), np.array([p[1] for p in pairs])
@@ -226,6 +231,8 @@ class Fighter:
         neckline = at["neck"][1] - 0.035
         hands = self.region(body, "hand.L", "hand.R") > 0.35
         visible = (c[:, 1] > neckline) & (np.abs(c[:, 0]) < 0.13) | hands
+        if not spec["sleeves"]:
+            visible |= self.region(body, "upperarm.L", "upperarm.R", "forearm.L", "forearm.R", "hand.L", "hand.R") > 0.3
         self.emit("skin", v, self.body_n, body[visible], col=self.skin_colours(), corner_uv=self.skin_uv(body[visible]))
         self.eyes()
 
@@ -254,25 +261,144 @@ class Fighter:
         self.cloth("wool", "helper-tights", leg, lambda p: np.where(p[:, 1] > hem + 0.01, -0.012, 0.012), spec["trousers"])
         self.cloth("wraps", "helper-tights", lambda ce, q: (ce[:, 1] <= knee + 0.0) & (ce[:, 1] > ankle + 0.02), 0.014, spec["wraps"])
         self.cloth("leather", "helper-tights", lambda ce, q: ce[:, 1] <= ankle + 0.05, lambda p: 0.018 + 0.01 * (p[:, 1] < 0.03), spec["shoes"])
-        # Tunic under the mail.
-        sleeve = lambda ce, q: (ce[:, 1] > hip) & (ce[:, 1] < at["neck"][1] + 0.005) & (self.region(q, "hand.L", "hand.R") < 0.35)
-        self.cloth("wool", "helper-tights", sleeve, 0.012, spec["tunic"])
-        self.cloth("wool", "helper-skirt", lambda ce, q: ce[:, 1] > hem, 0.014, spec["tunic"], pull(0.12), trim(hem, spec["trim"], 0.05))
-        # Mail hauberk to mid thigh with elbow sleeves.
+        # Tunic, with sleeves or cut off at the shoulder.
         low = self.region
-        mail_top = lambda ce, q: (ce[:, 1] > hip) & (ce[:, 1] < at["neck"][1] + 0.012) & (low(q, *arms) < 0.12)
-        self.cloth("mail", "helper-tights", mail_top, 0.026, (1, 1, 1))
-        mail_hem = knee + spec["mail_hem"]
-        self.cloth("mail", "helper-skirt", lambda ce, q: ce[:, 1] > mail_hem, 0.03, (1, 1, 1), pull(0.07))
-        # Forearm guards.
-        guard = lambda ce, q: (low(q, "forearm.L", "forearm.R") > 0.75) & (low(q, "hand.L", "hand.R") < 0.12)
-        self.cloth("leather", "helper-tights", guard, 0.02, spec["bracers"])
+        upper = ("upperarm.L", "upperarm.R", "forearm.L", "forearm.R", "hand.L", "hand.R")
+        if spec["sleeves"]:
+            top = lambda ce, q: (ce[:, 1] > hip) & (ce[:, 1] < at["neck"][1] + 0.008) & (low(q, "hand.L", "hand.R") < 0.35)
+        else:
+            top = lambda ce, q: (ce[:, 1] > hip) & (ce[:, 1] < at["neck"][1] + 0.008) & (low(q, *upper) < 0.45)
+        self.cloth("wool", "helper-tights", top, 0.013, spec["tunic"])
+        self.cloth("wool", "helper-skirt", lambda ce, q: ce[:, 1] > hem, 0.016, spec["tunic"], pull(0.12), trim(hem, spec["trim"], 0.05))
+        guard = lambda ce, q: (low(q, "forearm.L", "forearm.R") > 0.6) & (low(q, "hand.L", "hand.R") < 0.12)
+        self.cloth("wraps", "helper-tights", guard, 0.02, spec["bracers"])
         self.belt()
-        if spec["mantle"]:
-            self.fur("fur", "helper-tights", lambda ce, q: (ce[:, 1] > at["upperarm.L"][1] - 0.075) & (ce[:, 1] < at["neck"][1] + 0.03) & (low(q, *arms) < 0.1),
-                     0.036, 0.075, 12, spec["mantle"], droop=0.05)
+        self.strap()
+        self.cloak()
         self.beard()
-        self.helmet()
+        self.hair()
+
+    def strap(self):
+        """Baldric across the chest: the torso surface between two slanted planes."""
+        at = self.at
+        a, b = at["upperarm.R"] + [0.03, 0.02, 0], np.array([at["thigh.L"][0] + 0.05, at["spine"][1], 0])
+        d = (b - a)[:2] / np.linalg.norm((b - a)[:2])
+        n = np.array([-d[1], d[0]])
+        y1, y0 = at["neck"][1] - 0.03, at["spine"][1]
+        ids = np.unique(FACES["helper-tights"])
+        torso = ids[(self.v[ids, 1] < y1 + 0.05) & (self.v[ids, 1] > y0 - 0.05) & (self.w[ids][:, [ORDER.index(x) for x in ("chest", "spine", "clavicle.L", "clavicle.R")]].sum(1) > 0.55)]
+        for front in (1, -1):
+            rows = []
+            for t in np.linspace(0, 1, 18):
+                mid = a[:2] + (b - a)[:2] * t
+                row = []
+                for w, lift in ((-0.026, 0.012), (-0.024, 0.024), (0.024, 0.024), (0.026, 0.012)):
+                    q = mid + n * w
+                    side = torso[self.v[torso, 2] * front > self.at["chest"][2] * front]
+                    near = side[np.argsort(((self.v[side, :2] - q) ** 2).sum(1))[:5]]
+                    row.append([q[0], q[1], self.v[near, 2].mean() + front * lift])
+                rows.append(row if front > 0 else row[::-1])
+            pos, uv, tri = grid(rows, (0.3, 3))
+            self.rigid("leather", (pos, uv, tri[:, [0, 2, 1]] if self.flip(pos, tri, front) else tri), "chest", (*self.spec["belt"], 1))
+
+    @staticmethod
+    def flip(pos, tri, front):
+        n = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]]).sum(0)
+        return n[2] * front < 0
+
+    def cloak(self):
+        """An open cloak from the shoulders to the knee, weighted to its own bones."""
+        at, spec = self.at, self.spec
+        neck, sh = at["neck"], abs(at["upperarm.L"][0])
+        knee = at["shin.L"][1] + spec["cloak_hem"]
+        cols, rows_n = 33, 22
+        ang = np.linspace(-1, 1, cols)
+        y0 = neck[1] + 0.012
+        rows, blend = [], []
+        for t in np.linspace(0, 1, rows_n):
+            # Collar -> over the shoulders -> hanging sheet.
+            over = min(1.0, t / 0.16)
+            drop = max(0.0, (t - 0.16) / 0.84)
+            rx = 0.085 + (sh + 0.045 - 0.085) * np.sin(over * np.pi / 2) + 0.05 * drop
+            rz = 0.085 + 0.085 * np.sin(over * np.pi / 2) + 0.06 * drop
+            y = y0 - 0.085 * over ** 2 - (y0 - 0.085 - knee) * drop
+            open_ = 2.55 - 1.0 * min(1.0, t / 0.3) - 0.12 * drop  # radians either side of the back
+            a = ang * open_
+            fold = 1 + (0.06 * np.sin(ang * 21) + 0.03 * np.sin(ang * 37 + 1)) * drop ** 0.6
+            wave = 0.02 * np.sin(ang * 9 + 2) * drop
+            rows.append(np.stack([rx * np.sin(a) * fold, np.full(cols, y) + wave, neck[2] - 0.005 - 0.03 * over - rz * np.cos(a) * fold], -1))
+            blend.append(np.full(cols, y))
+        outer, uv, tri = grid(rows, (6, 6))
+        if self.flip(outer, tri, -1):
+            tri = tri[:, [0, 2, 1]]
+        inner_tri = tri[:, [0, 2, 1]]
+        p1, n1, u1, t1 = shade(outer, tri, uv, 80)
+        p2, n2, u2, t2 = shade(outer - np.array([0, 0, 0]), inner_tri, uv, 80)
+        for p, n, u, t, k in ((p1, n1, u1, t1, 1.0), (p2 - 0.004 * n1.mean(0), n2, u2, t2, 0.55)):
+            heads = [at["neck"][1] - 0.06] + [self.bones[ORDER.index(c)][2][1] - 0.02 for c in CLOAK]
+            w = np.zeros((len(p), 4)); j = np.tile([ORDER.index("chest")] + [ORDER.index(c) for c in CLOAK], (len(p), 1))
+            knots = [neck[1] + 0.1, heads[1] - 0.10, heads[2] - 0.10, heads[3] - 0.12]
+            for i in range(4):
+                up = 1.0 if i == 0 else np.clip((knots[i - 1] - p[:, 1]) / (knots[i - 1] - knots[i]), 0, 1)
+                dn = 1.0 if i == 3 else np.clip((p[:, 1] - knots[i + 1]) / (knots[i] - knots[i + 1]), 0, 1)
+                w[:, i] = np.minimum(up, dn)
+            w /= w.sum(1)[:, None]
+            edge = p[:, 1] < knee + 0.045
+            col = np.tile([*(np.array(spec["cloak"]) * k), 1.0], (len(p), 1))
+            col[edge, :3] = np.array(spec["trim"]) * k
+            self.surface("cloak").add(p, n, u, t, col, j, w)
+        # Round brooch on the right shoulder.
+        self.rigid("iron", move(lathe([(0.026, 0), (0.026, 0.006), (0.018, 0.011), (0.001, 0.013)], 16, axis="z"), (-0.095, neck[1] - 0.055, neck[2] + 0.115)), "chest", (0.85, 0.66, 0.36, 1))
+        if spec["mantle"]:
+            keep = lambda ce, q: (ce[:, 1] > at["upperarm.L"][1] - 0.02) & (ce[:, 1] < at["neck"][1] + 0.03) & (self.region(q, "upperarm.L", "upperarm.R", "forearm.L", "forearm.R") < 0.3)
+            self.fur("fur", "helper-tights", keep, 0.03, 0.05, 7, spec["mantle"], droop=0.03)
+
+    def hair(self):
+        """A close cap over the scalp and layered locks combed back from the brow."""
+        eye, nose, mouth = self.face()
+        spec, p, n = self.spec, self.v, self.body_n
+        head = self.at["head"]
+        ids = np.unique(FACES["body"])
+        scalp_y = eye["L"][1] + 0.052
+        mid = np.array([0, eye["L"][1] + 0.03, head[2] + 0.012])
+        line = lambda q: np.where(q[:, 2] > mid[2] + 0.03, scalp_y + 0.004 - 0.25 * np.clip(np.abs(q[:, 0]) - 0.03, 0, 1), np.where(q[:, 2] > mid[2] - 0.012, eye["L"][1] + 0.012, self.at["neck"][1] + 0.055))
+        quads = FACES["body"]
+        c = p[quads].mean(1)
+        on = (c[:, 1] > line(c)) & (np.abs(c[:, 0]) < 0.12) & (c[:, 1] > self.at["neck"][1] + 0.05)
+        colour = np.array(spec["hair"])
+        shell = p + n * 0.006
+        self.emit("lock", shell, n, quads[on], col=np.tile([*(colour * 0.62), 1.0], (len(p), 1)), corner_uv=self.skin_uv(quads[on]))
+        roots = np.unique(quads[on])
+        rng = np.random.default_rng(7)
+        picked = []
+        for i in rng.permutation(roots):
+            if all(np.linalg.norm(p[i] - p[k]) > spec["lock_gap"] for k in picked):
+                picked.append(i)
+        for i in picked:
+            q, d = p[i] + n[i] * 0.003, n[i]
+            top = np.clip((q[1] - eye["L"][1]) / 0.1, 0, 1)
+            front = np.clip((q[2] - mid[2] + 0.01) / 0.07, 0, 1)
+            length = spec["hair_length"] * rng.uniform(0.7, 1.15) * (0.7 + 0.5 * top + 0.35 * front)
+            width = rng.uniform(0.0065, 0.0105)
+            steps = 9
+            # Brow hair is combed up and back, the rest falls.
+            vel = d * 0.4 + np.array([0.25 * np.sign(q[0]) * (1 - front) + 5 * q[0] * front + rng.normal(0, 0.14), 0.55 * front - 0.7 * (1 - top), -1.3 * front - 0.35])
+            path = [q]
+            for k in range(1, steps):
+                u = k / (steps - 1)
+                fall = 0.16 + 0.55 * u * u if front > 0.3 else 0.45
+                vel = vel / np.linalg.norm(vel) + np.array([rng.normal(0, 0.09) + 0.10 * np.sign(q[0]) * front, -fall, -0.10 * front + 0.05 * u])
+                vel /= np.linalg.norm(vel)
+                x = path[-1] + vel * length / (steps - 1)
+                rel = (x - mid) / np.array([0.079, 0.108, 0.098]) / self.k
+                l = np.linalg.norm(rel)
+                lift = 1.0 + 0.07 * top * rng.uniform(0.3, 1.2)
+                if l < lift:
+                    x = mid + (x - mid) * lift / l
+                path.append(x)
+            shape = [0.6, 1.0, 1.1, 1.1, 1.0, 0.85, 0.65, 0.4, 0.05]
+            part = tube(path, [width * x for x in shape], 4, (0.5, 3))
+            self.rigid("lock", part, "head", (*np.clip(colour * rng.uniform(0.6, 1.2), 0, 1), 1), 120)
 
     def skin_uv(self, quads):
         p = self.v[quads]
@@ -310,7 +436,8 @@ class Fighter:
             blend(e + [0, 0, 0.012], (0.024, 0.017, 0.02), base * [0.62, 0.5, 0.48], 0.75)
             blend(e + [0, 0.024, 0.012], (0.03, 0.007, 0.03), np.array(self.spec["hair"]) * 0.8, 0.95)
         lower = np.clip((mouth[1] + 0.02 - p[:, 1]) / 0.05, 0, 1) * (p[:, 1] > self.at["neck"][1] + 0.02) * (p[:, 2] > self.at["head"][2])
-        col = col * (1 - 0.35 * lower[:, None]) + np.array(self.spec["hair"]) * 0.35 * lower[:, None]
+        stubble = 0.42 if self.spec["beard"] < 0.01 else 0.7
+        col = col * (1 - stubble * lower[:, None]) + np.array(self.spec["hair"]) * 0.75 * stubble * lower[:, None]
         hand = self.w[:, [ORDER.index("hand.L"), ORDER.index("hand.R")]].sum(1) > 0.5
         col[hand] *= [0.95, 0.86, 0.82]
         return np.concatenate([np.clip(col, 0, 1), np.ones((len(p), 1))], 1)
@@ -378,10 +505,19 @@ class Fighter:
         chin = np.exp(-(((p[:, 0]) / 0.045) ** 2)) * t(-p[:, 1], -mouth[1] - 0.005, -mouth[1] + 0.03)
         m = m * (0.4 + 0.6 * chin)
         keep = lambda ce, q: (m[q].mean(1) > 0.05) & (np.abs(ce[:, 0]) < 0.12)
-        self.fur("hair", "body", keep, 0.001, long, 16, self.spec["hair"], droop=long * 1.4, mask=m, normals=self.body_n)
-        # Hair below the helmet rim at the back and sides.
-        back = t(-p[:, 2], -ear - 0.01, -ear + 0.03) * t(p[:, 1], self.at["neck"][1] + 0.03, self.at["neck"][1] + 0.07) * (p[:, 1] < eye["L"][1] + 0.05)
-        self.fur("hair", "body", lambda ce, q: (back[q].mean(1) > 0.05) & (np.abs(ce[:, 0]) < 0.12), 0.002, 0.03, 12, self.spec["hair"], droop=0.1, mask=back, normals=self.body_n)
+        if long > 0.01:
+            ids = np.unique(FACES["body"][keep(p[FACES["body"]].mean(1), FACES["body"])])
+            rng, picked = np.random.default_rng(3), []
+            for i in rng.permutation(ids):
+                if m[i] > 0.12 and all(np.linalg.norm(p[i] - p[k]) > 0.0062 for k in picked):
+                    picked.append(i)
+            for i in picked:
+                size = long * (0.45 + 1.3 * m[i]) * rng.uniform(0.75, 1.2)
+                path, vel = [p[i]], self.body_n[i] * 0.6 + np.array([rng.normal(0, 0.15), -0.7, 0])
+                for k in range(5):
+                    vel = vel / np.linalg.norm(vel) + np.array([-0.25 * np.sign(p[i][0]) * min(1, abs(p[i][0]) * 30), -0.35, 0.06])
+                    path.append(path[-1] + vel / np.linalg.norm(vel) * size / 5)
+                self.rigid("lock", tube(path, [0.0032, 0.0048, 0.0046, 0.0038, 0.0024, 0.0003], 4), "head", (*np.clip(np.array(self.spec["hair"]) * rng.uniform(0.6, 1.15), 0, 1), 1), 120)
         if self.spec["braids"]:
             tip = self.at["neck"][1] + 0.02
             for s in (-1, 1):
@@ -390,72 +526,8 @@ class Fighter:
                     u = i / 39
                     pts.append([s * (0.03 - 0.008 * u) + 0.006 * np.sin(u * 40), mouth[1] - 0.055 - 0.17 * u, nose[2] - 0.03 + 0.03 * np.sin(u * 2) + 0.004 * np.cos(u * 40)])
                     rad.append(0.0125 * (1 - 0.45 * u) * (0.75 + 0.35 * abs(np.sin(u * 20))))
-                self.rigid("braid", tube(pts, rad, 8, (1, 6)), "head", (*self.spec["hair"], 1), 80)
+                self.rigid("lock", tube(pts, rad, 8, (1, 6)), "head", (*self.spec["hair"], 1), 80)
                 self.rigid("iron", move(lathe([(0.0085, 0), (0.0105, 0.002), (0.0105, 0.016), (0.0085, 0.018)], 12), pts[33]), "head", (0.85, 0.68, 0.38, 1))
-
-    def helmet(self):
-        eye, nose, mouth = self.face()
-        ids = np.unique(FACES["body"])
-        head = ids[self.v[ids, 1] > eye["L"][1] + 0.02]
-        lo, hi = self.v[head].min(0), self.v[head].max(0)
-        cx, cz = 0, (lo[2] + hi[2]) / 2
-        rx, rz = 0.082 * self.k, (hi[2] - lo[2]) / 2 + 0.012
-        rim, top = eye["L"][1] + 0.028, hi[1] + 0.022 + self.spec["cone"]
-        rows, n = [], 48
-        a = np.linspace(0, 2 * np.pi, n, endpoint=False)
-        for t in np.linspace(0, 1, 16):
-            lift = np.sin(t * np.pi / 2)
-            r = np.cos(t * np.pi / 2) ** (0.85 + self.spec["cone"] * 9) + 0.004
-            rows.append(np.stack([cx + rx * r * np.sin(a), np.full(n, rim + (top - rim) * lift), cz + rz * r * np.cos(a)], -1))
-        inner = [cx, 0, cz] + (rows[0] - [cx, 0, cz]) * [0.94, 1, 0.94]
-        self.rigid("iron", grid([inner, *rows], (3, 1.5), close=True), "head", (0.72, 0.74, 0.78, 1), 60)
-        bronze = (0.62, 0.47, 0.27, 1)
-
-        def band(points, width, lift=0.004):
-            """Flat strip along points on the dome, pushed outward."""
-            points = np.asarray(points)
-            out = points - [cx, rim, cz]
-            out /= np.linalg.norm(out, axis=1)[:, None]
-            along = np.gradient(points, axis=0)
-            side = np.cross(along, out)
-            side /= np.linalg.norm(side, axis=1)[:, None] + 1e-9
-            w = width / 2
-            rail = lambda s, h: points + side * s * w + out * h
-            return grid(np.stack([rail(-1, 0), rail(-1, lift), rail(1, lift), rail(1, 0)]).transpose(1, 0, 2), (0.2, 2))
-
-        colour = bronze if self.spec["spectacle"] else (0.5, 0.5, 0.52, 1)
-        for col in (0, n // 4, n // 2, 3 * n // 4):
-            self.rigid("iron", band([r[col] for r in rows[:-1]], 0.022), "head", colour, 40)
-        self.rigid("iron", band(np.concatenate([rows[0] + [0, 0.012, 0]] * 1 + [rows[0][:1] + [0, 0.012, 0]]), 0.026, 0.005), "head", colour, 40)
-        if self.spec["spectacle"]:
-            # Ocular guard: a flat plate around each eye, hanging from the rim.
-            for s in (-1, 1):
-                e = eye["L" if s > 0 else "R"] + [0.003 * s, 0.001, 0.0]
-                rows2 = []
-                for grow, out in ((0, -0.004), (0, 0.002), (0.004, 0.006), (0.012, 0.006), (0.016, 0.002), (0.016, -0.004)):
-                    ring = []
-                    for u in np.linspace(0, 2 * np.pi, 36, endpoint=False):
-                        x, y = (0.027 + grow) * np.cos(u), (0.0185 + grow) * np.sin(u)
-                        if y > 0:
-                            y *= 1.12
-                        bend = max(0.0, x * s + 0.012)
-                        ring.append(e + [x, y, 0.029 - bend * 0.42 - bend * bend * 5 + out])
-                    rows2.append(ring)
-                self.rigid("iron", grid([r[::-1] for r in rows2], (2, 0.4), close=True), "head", colour, 40)
-        guard = [(0, rim + 0.01, cz + rz + 0.002), (0, eye["L"][1], nose[2] - 0.002), (0, nose[1] + 0.004, nose[2] + 0.011)]
-        gx = lambda w, z: [(-w, y, zz + z) for _, y, zz in guard]
-        strip = np.stack([gx(0.011, 0), [(-0.012, y, z + 0.006) for _, y, z in guard], [(0.012, y, z + 0.006) for _, y, z in guard], [(0.011, y, z) for _, y, z in guard]]).transpose(1, 0, 2)
-        self.rigid("iron", grid(strip[:, ::-1], (0.2, 0.6)), "head", colour, 40)
-        # Mail curtain at the neck.
-        if self.spec["aventail"]:
-            arc = np.linspace(np.pi * 0.36, np.pi * 1.64, 40)
-            rows2 = []
-            for t in np.linspace(0, 1, 8):
-                flare = 1 + 0.25 * t * t
-                rows2.append(np.stack([rx * 0.99 * flare * np.sin(arc), np.full(40, rim - 0.135 * t), cz - 0.012 * t + rz * 0.99 * flare * np.cos(arc)], -1))
-            p, uv, t = grid(rows2, (0.5, 0.135))
-            t = np.concatenate([t, t[:, [0, 2, 1]]])
-            self.rigid("mail", (p, uv, t), "head", crease=80)
 
 
 def gear():
@@ -523,14 +595,14 @@ def gear():
 MALE = "macrodetails/universal-male-young-"
 OLD = "macrodetails/universal-male-old-"
 SPECS = {
-    "eirik": dict(height=1.80, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "maxmuscle-averageweight": 0.75, MALE + "averagemuscle-averageweight": 0.25},
-                  skin=(0.80, 0.60, 0.50), hair=(0.62, 0.45, 0.27), tunic=(0.13, 0.22, 0.34), trim=(0.72, 0.55, 0.25), trousers=(0.30, 0.27, 0.22), wraps=(0.42, 0.38, 0.30),
-                  shoes=(0.24, 0.14, 0.08), bracers=(0.34, 0.19, 0.10), belt=(0.28, 0.15, 0.08), tunic_hem=0.06, mail_hem=0.21, beard=0.022, braids=False, cone=0.012,
-                  spectacle=True, aventail=True, mantle=None),
-    "torvald": dict(height=1.88, targets={"macrodetails/caucasian-male-young": 0.6, "macrodetails/caucasian-male-old": 0.4, MALE + "maxmuscle-maxweight": 0.55, MALE + "maxmuscle-averageweight": 0.2, OLD + "maxmuscle-maxweight": 0.25},
-                    skin=(0.76, 0.54, 0.45), hair=(0.56, 0.27, 0.13), tunic=(0.36, 0.09, 0.07), trim=(0.20, 0.17, 0.13), trousers=(0.17, 0.16, 0.16), wraps=(0.30, 0.25, 0.19),
-                    shoes=(0.17, 0.10, 0.06), bracers=(0.20, 0.12, 0.08), belt=(0.18, 0.10, 0.06), tunic_hem=0.03, mail_hem=0.17, beard=0.045, braids=True, cone=0.045,
-                    spectacle=False, aventail=False, mantle=(0.42, 0.34, 0.27)),
+    "eirik": dict(height=1.80, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "maxmuscle-averageweight": 0.45, MALE + "averagemuscle-averageweight": 0.55},
+                  skin=(0.84, 0.64, 0.54), hair=(0.60, 0.42, 0.23), tunic=(0.25, 0.33, 0.38), trim=(0.62, 0.50, 0.30), trousers=(0.33, 0.29, 0.24), wraps=(0.50, 0.45, 0.36),
+                  shoes=(0.27, 0.17, 0.10), bracers=(0.46, 0.38, 0.28), belt=(0.32, 0.18, 0.10), tunic_hem=0.17, beard=0.006, braids=False, sleeves=True,
+                  cloak=(0.36, 0.30, 0.24), cloak_hem=0.04, mantle=None, hair_length=0.13, lock_gap=0.0092),
+    "torvald": dict(height=1.90, targets={"macrodetails/caucasian-male-young": 0.75, "macrodetails/caucasian-male-old": 0.25, MALE + "maxmuscle-maxweight": 0.12, MALE + "maxmuscle-averageweight": 0.88},
+                    skin=(0.78, 0.56, 0.46), hair=(0.46, 0.20, 0.09), tunic=(0.42, 0.14, 0.10), trim=(0.24, 0.19, 0.14), trousers=(0.22, 0.20, 0.19), wraps=(0.38, 0.32, 0.25),
+                    shoes=(0.20, 0.12, 0.08), bracers=(0.30, 0.20, 0.13), belt=(0.22, 0.13, 0.08), tunic_hem=0.12, beard=0.05, braids=True, sleeves=False,
+                    cloak=(0.22, 0.20, 0.19), cloak_hem=0.10, mantle=(0.80, 0.66, 0.52), hair_length=0.20, lock_gap=0.0098),
 }
 
 meta = {}

@@ -60,6 +60,25 @@ InputFrame Brain::think(const GameData& gd, const World& w, int self) {
     }
     getupChoice_ = -1;
 
+    if (me.state == State::Jump) {
+        stick_ = to * (dist > 1.2f ? 1.0f : 0.0f);
+        decision_ = "airborne";
+        if (me.vel.y >= 0) buttons_ |= BtnJump;  // hold for the full height
+        bool falling = me.frame > 8 && me.vel.y < 1.5f;
+        if (falling && dist < 2.6f && rng_.chance(0.25f))
+            press(rng_.chance(0.35f) ? BtnHeavy : BtnLight, to, "air attack");
+        else if (falling && dist > 3.2f && !me.airDash && rng_.chance(0.08f))
+            press(BtnDodge, to, "air dash");
+        else if (falling && me.jumps == 1 && rng_.chance(0.02f))
+            press(BtnJump, to, "second jump");
+        return makeInput(stick_, buttons_);
+    }
+    // Someone standing on a rock has to be followed up there.
+    if (canAct(me) && p.pos.y > me.pos.y + 0.8f && p.state != State::Jump && dist < 5 && rng_.chance(0.06f)) {
+        press(BtnJump, to, "climb");
+        return makeInput(stick_, buttons_);
+    }
+
     if (feintAt_ == w.tick) {
         press(BtnDodge, {}, "feint");
         heavyUntil_ = -1;
@@ -219,6 +238,8 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
         Kick,
         Grab,
         Rush,
+        Leap,
+        Dash,
         Approach,
         Strafe,
         Retreat,
@@ -244,6 +265,8 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
         v[Grab] = war.grabRate * bonus * 1.5f * energy;
     }
     if (dist > 2.8f && dist < 6 && me.stamina > 55) v[Rush] = war.chargeRate * drive * 0.9f;
+    if (dist > 2.6f && dist < 8) v[Leap] = 0.7f * drive;
+    if (dist > 3.2f) v[Dash] = 0.9f * drive;
     v[Approach] = std::max(0.0f, dist - ideal) * (0.7f + war.aggression) * energy;
     v[Strafe] = 0.55f * war.patience;
     v[Retreat] = (dist < ideal - 0.4f ? 0.5f * war.spacing : 0.05f) + (energy < 1 ? 0.7f : 0.0f);
@@ -304,6 +327,12 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
             break;
         case Rush:
             press(BtnCharge, to, "charge");
+            break;
+        case Leap:
+            press(BtnJump, to, "leap in");
+            break;
+        case Dash:
+            press(BtnDodge, to, "dash in");
             break;
         case Approach:
             mode(Mode::Approach, "approach");

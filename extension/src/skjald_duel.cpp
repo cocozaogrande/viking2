@@ -132,6 +132,9 @@ Dictionary SkjaldDuel::fighter(int i) const {
     d["riposte"] = f.riposte;
     d["performer"] = f.performer != 0;
     d["dodge_dir"] = gv(f.dodgeDir);
+    d["jumps"] = f.jumps;
+    d["air_dash"] = f.airDash != 0;
+    d["floor"] = skj::floorAt(f.pos);
     d["dodge_roll"] = f.dodgeChain != 0;
     d["leg_hurt"] = f.legDamage >= gd_.rules.limpAt;
     d["parry_window"] = f.parryWindow;

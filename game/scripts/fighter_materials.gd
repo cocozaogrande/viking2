@@ -51,7 +51,15 @@ static func _build(name: String, fighter: String) -> Material:
 			m.metallic = 0.75
 			m.roughness = 0.42
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		"leather", "braid":
+		"cloak":
+			_maps(m, "wool_a", "wool_n", 1.0, 1.0)
+			m.roughness = 0.95
+		"lock":
+			_maps(m, "", "strands", 1.0, 0.0)
+			m.normal_enabled = false
+			m.roughness = 0.72
+			m.metallic_specular = 0.25
+		"leather":
 			_maps(m, "leather_a", "leather_n", 3.0, 0.9)
 			m.roughness = 0.62
 		"wood":

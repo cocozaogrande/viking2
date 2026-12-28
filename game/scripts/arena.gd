@@ -18,6 +18,10 @@ var _time := 0.0
 var _materials := {}
 
 
+## x, z, radius, height. Must match kPlatforms in the simulation.
+const ROCKS := [[7.0, 3.6, 1.7, 1.4], [-7.0, -3.6, 1.7, 1.4], [-6.6, 4.4, 1.4, 2.3], [6.6, -4.4, 1.4, 2.3]]
+
+
 func _ready() -> void:
 	_noise.seed = 793
 	_noise.frequency = 0.012
@@ -27,6 +31,7 @@ func _ready() -> void:
 	_ground()
 	_water()
 	_build()
+	_platforms()
 	_plants()
 	_weather()
 	_props.free()
@@ -64,7 +69,7 @@ func _sky() -> void:
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 1.25
+	_env.ambient_light_energy = 1.7
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_env.tonemap_exposure = 1.15
@@ -291,14 +296,15 @@ func _build() -> void:
 func seat_crowd(poses: Array[Dictionary]) -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 865
-	for i in 16:
-		var a := TAU * (i + random.randf_range(-0.28, 0.28)) / 16.0
+	for i in 14:
+		var a := TAU * (i + random.randf_range(-0.28, 0.28)) / 14.0
 		var source: Dictionary = poses[i % poses.size()]
 		var group := Node3D.new()
 		for part: Dictionary in source.parts:
 			var n := MeshInstance3D.new()
 			n.mesh = part.mesh
 			n.transform = part.at
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for s: int in part.materials.size():
 				n.set_surface_override_material(s, part.materials[s])
 			group.add_child(n)
@@ -347,7 +353,7 @@ func _plants() -> void:
 	random.seed = 1066
 	var spots: Array[Transform3D] = []
 	var tints: Array[Color] = []
-	for i in 2600:
+	for i in 1500:
 		var a := random.randf() * TAU
 		var r := 34.0 + pow(random.randf(), 0.75) * 190.0
 		var at := _on_ground(a, r, 0.4)
@@ -356,7 +362,7 @@ func _plants() -> void:
 		var h := random.randf_range(6.5, 13.5)
 		spots.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h, h, h)), at))
 		tints.append(Color.WHITE * random.randf_range(0.65, 1.2))
-	_cards("pine", {"sway": 0.010, "up_light": 0.35, "tint": Color(0.62, 0.70, 0.72)}, tree, spots, tints, 0.0)
+	_cards("pine", {"sway": 0.010, "up_light": 0.35, "tint": Color(0.62, 0.70, 0.72)}, tree, spots, tints, 0.0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -436,12 +442,12 @@ func _weather() -> void:
 func apply_quality() -> void:
 	var q: int = Settings.values.quality
 	var view := get_viewport()
-	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
-	view.scaling_3d_scale = [0.7, 0.9, 1.0, 1.0][q]
+	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	view.scaling_3d_scale = [0.6, 0.8, 1.0, 1.0][q]
 	_sun.shadow_enabled = true
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 2048, 4096][q], true)
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q == 0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = [22.0, 34.0, 45.0, 60.0][q]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][q], true)
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = [18.0, 22.0, 45.0, 60.0][q]
 	_env.glow_enabled = q > 0
 	_snow.visible = q > 0
 	_grass[1].visible = q > 1
@@ -449,6 +455,51 @@ func apply_quality() -> void:
 		_lights[i].visible = q > 0 or i % 2 == 0
 	for i in _crowd.size():
 		_crowd[i].visible = q > 1 or (q == 1 and i % 2 == 0) or i % 4 == 0
+
+
+## Called when the frame rate is too low: first glow and half the grass go, then torches, then sun shadows.
+func lighten(step: int) -> void:
+	match step:
+		1:
+			_env.glow_enabled = false
+			_grass[1].visible = false
+		2:
+			for i in _lights.size():
+				_lights[i].visible = i % 2 == 0
+		3:
+			_grass[0].visible = false
+			RenderingServer.directional_shadow_atlas_set_size(1024, true)
+
+
+## Flat-topped rocks to jump on.
+func _platforms() -> void:
+	for p: Array in ROCKS:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_smooth_group(-1)
+		var sides := 22
+		var rings := [[1.12, -0.3], [1.10, 0.12], [1.02, 0.45], [1.05, 0.72], [0.99, 0.94], [0.93, 1.0], [0.0, 1.0]]
+		var at := func(i: int, j: int) -> Vector3:
+			var t := TAU * (i % sides) / sides
+			var h: float = rings[j][1] * p[3]
+			var rough := 1.0 + 0.20 * _noise.get_noise_3d(cos(t) * 90.0 + p[0] * 40.0, h * 60.0, sin(t) * 90.0) * (1.0 if j < 5 else 0.4)
+			return Vector3(sin(t) * p[2] * rings[j][0] * rough, h, cos(t) * p[2] * rings[j][0] * rough)
+		for j in rings.size() - 1:
+			for i in sides:
+				var c := [at.call(i, j), at.call(i + 1, j), at.call(i + 1, j + 1), at.call(i, j + 1)]
+				for k: int in [0, 2, 1, 0, 3, 2]:
+					var v: Vector3 = c[k]
+					var u := float(i + (1 if k in [1, 2] else 0)) / sides
+					st.set_uv(Vector2(u * 5.0, v.y * 0.7) if j < 5 else Vector2(v.x, v.z) * 0.5)
+					st.set_color(Color(0.50, 0.50, 0.47).lerp(Color(0.60, 0.62, 0.56), clampf(v.y, 0.0, 1.0)) * (0.55 + 0.45 * clampf(v.y * 1.5, 0.0, 1.0)))
+					st.add_vertex(v)
+		st.generate_normals()
+		st.generate_tangents()
+		var n := MeshInstance3D.new()
+		n.mesh = st.commit()
+		n.material_override = _material("rock")
+		n.position = Vector3(p[0], 0, p[1])
+		add_child(n)
 
 
 func _process(dt: float) -> void:

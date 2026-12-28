@@ -88,7 +88,7 @@ static Tally duel(const GameData& gd, int a, int b, int level, uint64_t seed) {
         for (const Fighter& f : w.f) {
             t.maxCombo = std::max(t.maxCombo, f.combo);
             bool bad =
-                !(length(flat(f.pos)) <= gd.rules.arenaRadius + 0.01f) || !(f.pos.y >= 0 && f.pos.y < 3);
+                !(length(flat(f.pos)) <= gd.rules.arenaRadius + 0.01f) || !(f.pos.y >= 0 && f.pos.y < 8);
             t.outside += bad;
         }
     }

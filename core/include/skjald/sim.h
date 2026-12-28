@@ -89,9 +89,23 @@ struct Fighter {
     int32_t performer = 0;  // executing or grabbing, as opposed to the victim
     int32_t bufAge[kButtonCount] = {};
     float bufX[kButtonCount] = {}, bufZ[kButtonCount] = {};
+    int32_t jumps = 0;    // 0 on the ground, 1 after a jump, 2 after the second one
+    int32_t airDash = 0;  // spent until landing
     int32_t held = 0;
     float stickX = 0, stickZ = 0;
 };
+
+// Rocks inside the ring that a fighter can stand on. Their sides are solid.
+struct Platform {
+    float x, z, radius, height;
+};
+inline constexpr Platform kPlatforms[] = {{7.0f, 3.6f, 1.7f, 1.4f},
+                                          {-7.0f, -3.6f, 1.7f, 1.4f},
+                                          {-6.6f, 4.4f, 1.4f, 2.3f},
+                                          {6.6f, -4.4f, 1.4f, 2.3f}};
+// Height of the ground under a point, for someone whose feet are at y.
+float floorAt(Vec3 p);
+inline bool aloft(const Fighter& f) { return f.pos.y > floorAt(f.pos) + 0.01f; }
 
 struct World {
     int32_t tick = 0;
