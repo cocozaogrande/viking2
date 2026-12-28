@@ -593,9 +593,10 @@ func _weather() -> void:
 func apply_quality() -> void:
 	var q: int = Settings.values.quality
 	var view := get_viewport()
-	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 	view.scaling_3d_scale = [0.6, 0.8, 1.0, 1.0][q]
 	_sun.shadow_enabled = true
+	FighterMaterials.outline(q > 0)
 	RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][q], true)
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_max_distance = [18.0, 22.0, 45.0, 60.0][q]
@@ -615,6 +616,8 @@ func apply_quality() -> void:
 func lighten(step: int) -> void:
 	match step:
 		1:
+			FighterMaterials.outline(false)
+			get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 			_env.glow_enabled = false
 			_show_grass(1, false)
 			for n in _banks:

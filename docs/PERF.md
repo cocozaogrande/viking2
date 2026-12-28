@@ -32,3 +32,10 @@ Not measured: real frame rate on any GPU or phone.
 primitives went from about 280,000-347,000 to 306,000-380,000 and time per frame from 143-178 ms to 164-212 ms, so the new scenery costs
 roughly 15 to 20 percent more. High quality has 372,000-551,000 primitives and 174-349 draws. Real frame rates are still not measured.
 Low frame rates also hide the haze banks now.
+
+## Fourth pass: drawn look
+
+Each fighter is one surface with one material and vertex colours, plus an outline pass. The model files went from 8 and 10 MB to about
+2 MB each. Same six places, medium quality, software renderer: 290,000-432,000 primitives, 89-179 draw calls, 168-205 ms per frame.
+Time per frame is about the same as before here; fighters are no longer the main cost, the scenery is. Medium now has 2x MSAA, dropped
+together with the outline when the frame rate stays low. Real frame rates are still not measured.

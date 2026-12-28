@@ -15,4 +15,4 @@ Open: settings files with out-of-range numbers are accepted; two-button gamepad 
 -10 breaks framing; the camera avoids the rocks but does not know them when it plans a shot; worst single planted-foot slip 11 cm.
 
 - Open: the flow test of the scenery pass reported one planted foot drifting 83 cm (p95 0.0 cm, earlier worst 11 cm). Not investigated.
-- Open: at the hardest level the sword wins 40.6 % of bot duels against the axe, close to the 40 % limit.
+- Fixed, with tests: light attacks while walking forward had no follow-up, and missed attacks never continued a string.

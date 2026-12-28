@@ -7,7 +7,7 @@ const OCHRE := Color(0.87, 0.64, 0.29)
 const BLOOD := Color(0.72, 0.16, 0.10)
 const STEEL := Color(0.62, 0.70, 0.78)
 const NIGHT := Color(0.035, 0.042, 0.055)
-const TEAM := {"eirik": Color(0.30, 0.50, 0.78), "torvald": Color(0.80, 0.25, 0.16)}
+const TEAM := {"kari": Color(0.16, 0.56, 0.62), "eirik": Color(0.30, 0.50, 0.78), "torvald": Color(0.80, 0.25, 0.16)}
 
 static var title: Font = load("res://assets/fonts/title.woff2")
 static var text: Font = load("res://assets/fonts/text_500.woff2")

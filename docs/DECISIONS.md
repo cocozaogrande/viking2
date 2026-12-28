@@ -38,3 +38,12 @@
 - A hit on someone in the air now juggles instead of knocking down at once. The eighth hit of a combo always ends it; damage fades by
   `comboFade` from the fifth hit on. A victim left alone for `airTech` ticks can dash out.
 - Axe damage was lowered again (`moves.csv`) to keep every pairing within 40 to 60 percent over 10,000 bot duels.
+
+## Drawn look, spears and throws
+
+- The lead is Kári, an original character: a young spear fighter with tied dark hair, a sea-blue cloak and painted cheeks.
+- Fighters are cel-shaded with flat vertex colours; alpha says the material (`toon.gdshader`). No fighter textures but the shields.
+- Everyone carries three throwing spears. A spear in flight is part of the hashed world state, can be blocked, parried or dodged,
+  and one comes back every four seconds.
+- A grab lifts the opponent overhead and hurls them where the stick points.
+- Missed attacks may flow into the next one late in the recovery, so mashing makes a string even out of range.

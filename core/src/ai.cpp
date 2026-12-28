@@ -173,6 +173,24 @@ void Brain::react(const GameData& gd, const World& w, int self, const Percept& p
         return;
     }
 
+    for (const Shot& s : w.shots) {
+        if (!s.live || s.owner == self || s.id == shotSeen_) continue;
+        shotSeen_ = s.id;
+        if (!canAct(me)) break;
+        int eta = static_cast<int>(length(flat(s.pos - me.pos)) / gd.rules.spearSpeed / kDt);
+        if (eta < static_cast<int>(d.reactionMs * 0.06f)) break;
+        float roll = rng_.unit();
+        if (roll < d.parry * 0.6f) {
+            parryAt_ = w.tick + std::max(1, eta - 4);
+        } else if (roll < 0.25f + 0.35f * d.punish) {
+            dodgeAt_ = w.tick + std::max(1, eta - 6);
+            dodgeStick_ = sideOf(to) * (rng_.chance(0.5f) ? 1.0f : -1.0f);
+        } else if (roll < 0.5f + 0.4f * d.punish) {
+            guardUntil_ = w.tick + eta + 10;
+        }
+        return;
+    }
+
     if (p.state == State::Charge && w.tick - chargeSeen_ > 40) {
         chargeSeen_ = w.tick;
         if (canAct(me) && dist < 6 && rng_.chance(d.punish)) {
@@ -254,6 +272,7 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
         Rush,
         Leap,
         Dash,
+        Hurl,
         Approach,
         Strafe,
         Retreat,
@@ -281,6 +300,7 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
     if (dist > 2.8f && dist < 6 && me.stamina > 55) v[Rush] = war.chargeRate * drive * 0.9f;
     if (dist > 2.6f && dist < 8) v[Leap] = 0.7f * drive;
     if (dist > 3.2f) v[Dash] = 0.9f * drive;
+    if (dist > 4 && me.spears > 0 && !down) v[Hurl] = 0.7f * drive;
     v[Approach] = std::max(0.0f, dist - ideal) * (0.7f + war.aggression) * energy;
     v[Strafe] = 0.55f * war.patience;
     v[Retreat] = (dist < ideal - 0.4f ? 0.5f * war.spacing : 0.05f) + (energy < 1 ? 0.7f : 0.0f);
@@ -347,6 +367,9 @@ void Brain::choose(const GameData& gd, const Fighter& me, const Percept& p, floa
             break;
         case Dash:
             press(BtnDodge, to, "dash in");
+            break;
+        case Hurl:
+            press(BtnThrow, {}, "spear");
             break;
         case Approach:
             mode(Mode::Approach, "approach");

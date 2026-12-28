@@ -10,6 +10,7 @@ const BUTTONS := [
 	[Vector2(-362, -70), 46.0, PlayerInput.DODGE, "T_DODGE"], [Vector2(-326, -170), 36.0, PlayerInput.KICK, "T_KICK"],
 	[Vector2(-300, -252), 36.0, PlayerInput.GRAB, "T_GRAB"], [Vector2(-196, -300), 36.0, PlayerInput.CHARGE, "T_CHARGE"],
 	[Vector2(-72, -350), 40.0, PlayerInput.EXEC, "T_EXEC"], [Vector2(-416, -170), 32.0, PlayerInput.BREATH, "T_BREATH"],
+	[Vector2(-474, -74), 40.0, PlayerInput.THROW, "T_THROW"],
 ]
 
 signal pause_pressed

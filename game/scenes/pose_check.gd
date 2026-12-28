@@ -32,7 +32,7 @@ func _ready() -> void:
 	add_child(floor)
 	cam.fov = 38
 	add_child(cam)
-	for id in ["eirik", "torvald"]:
+	for id in _pair():
 		var v := FighterView.new()
 		add_child(v)
 		v.setup(duel, id)
@@ -51,7 +51,7 @@ func _run() -> void:
 		var stops := Array(part[3].split(",")).map(func(x): return int(x))
 		var gap := float(part[4]) if part.size() > 4 else 1.6
 		var view := part[5] if part.size() > 5 else "side"
-		duel.start("eirik", "torvald", 0, 0, 1, 1)
+		duel.start(_pair()[0], _pair()[1], 0, 0, 1, 1)
 		for v in views: v.reset()
 		var a := duel.fighter(0).pos as Vector3
 		for t in 200:
@@ -73,6 +73,10 @@ func _run() -> void:
 			if t in stops:
 				_aim(view)
 				# Drawing is off except for captures: software rendering is slow. Needs --fixed-fps.
+				if view.begins_with("face"):
+					for v in views:
+						for n: Node3D in [v.weapon, v.shield]:
+							if n: n.visible = false
 				RenderingServer.render_loop_enabled = true
 				for n in 3:
 					await RenderingServer.frame_post_draw
@@ -92,8 +96,12 @@ func _aim(view: String) -> void:
 		"side": cam.position = mid + Vector3(-4.2, 0.4, 0.0)
 		"left": cam.position = mid + Vector3(4.2, 0.4, 0.0)
 		"front": cam.position = mid + Vector3(0.9, 0.35, -3.4) ; mid = views[0].position + Vector3(0, 1.0, 0); cam.position = mid + Vector3(1.0, 0.3, 3.6)
-		"faceA": mid = views[0].head_position; cam.position = mid + Vector3(0.35, 0.02, 1.0)
-		"faceB": mid = views[1].head_position; cam.position = mid + Vector3(-0.35, 0.02, -1.0)
+		"faceA": mid = views[0].head_position; cam.position = mid + Vector3(0.28, 0.04, 0.72)
+		"faceB": mid = views[1].head_position; cam.position = mid + Vector3(-0.28, 0.04, -0.72)
 		"bodyA": mid = views[0].position + Vector3(0, 0.95, 0); cam.position = mid + Vector3(1.2, 0.3, 2.9)
 		"bodyB": mid = views[1].position + Vector3(0, 0.98, 0); cam.position = mid + Vector3(-1.2, 0.3, -2.9)
 	cam.look_at(mid)
+
+## PAIR=kari,torvald in the environment picks the two fighters.
+func _pair() -> PackedStringArray:
+	return (OS.get_environment("PAIR") if OS.get_environment("PAIR") else "eirik,torvald").split(",")

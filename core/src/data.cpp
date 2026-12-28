@@ -52,11 +52,11 @@ struct Reader {
     }
 };
 
-const std::vector<const char*> kWeapons{"sword_shield", "dane_axe"};
-const std::vector<const char*> kSlots{"L1",   "L2",   "L3", "FL",     "BL",  "SL", "NH",      "HH",
-                                      "FH",   "BH",   "RL", "RH",     "JL",  "JH", "RIPOSTE", "KICK",
-                                      "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3"};
-const std::vector<const char*> kClasses{"light", "heavy", "kick", "grab", "counter", "riposte"};
+const std::vector<const char*> kWeapons{"sword_shield", "dane_axe", "spear"};
+const std::vector<const char*> kSlots{"L1",   "L2",   "L3", "FL",     "BL",  "SL",  "NH",      "HH",
+                                      "FH",   "BH",   "RL", "RH",     "JL",  "JH",  "RIPOSTE", "KICK",
+                                      "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3", "THROW"};
+const std::vector<const char*> kClasses{"light", "heavy", "kick", "grab", "counter", "riposte", "throw"};
 const std::vector<const char*> kTypes{"cut", "pierce", "blunt"};
 const std::vector<const char*> kReactions{"flinch", "knockback", "stagger", "knockdown", "launch"};
 const std::vector<const char*> kArmor{"cloth", "leather", "mail", "helmet"};

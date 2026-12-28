@@ -276,16 +276,16 @@ func _pick(mode: String) -> void:
 
 func _screen_select() -> void:
 	_shade(false)
-	var v := _column(0, 1000, "", true)
+	var v := _column(0, 1180, "", true)
 	v.add_child(_label(tr("CHOOSE"), 40, Look.BONE, Look.title, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(_gap(10))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 26)
 	v.add_child(row)
 	var first: Button
-	for id: String in ["eirik", "torvald"]:
+	for id: String in ["kari", "eirik", "torvald"]:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(487, 268)
+		b.custom_minimum_size = Vector2(376, 268)
 		var off := Look.box(Color(Look.NIGHT, 0.75), Color(Look.TEAM[id], 0.5), 2, 20)
 		var on := Look.box(Color((Look.TEAM[id] as Color).darkened(0.62), 0.92), Look.OCHRE, 3, 20)
 		for s: String in ["normal", "disabled"]:
@@ -395,7 +395,7 @@ func _screen_moves() -> void:
 	var heavy := reader.label("A_HEAVY").get_slice(" /", 0)
 	for row: Array in [["ML_CHAIN", "%s ×4" % light], ["ML_LAUNCH", "%s  %s  %s" % [light, light, heavy]], ["ML_LAUNCH2", reader.label("A_BLOCK") + " + " + heavy], ["ML_AIR", "%s  %s ×3  %s" % [reader.label("A_JUMP"), light, heavy]], ["ML_ESCAPE", reader.label("A_DODGE")], ["ML_FORWARD", "↑ + " + light], ["ML_BACK", "↓ + " + light], ["ML_SIDE", "← → + " + light],
 			["ML_HEAVY", heavy], ["ML_HOLD", heavy + " ..."], ["ML_FHEAVY", "↑ + " + heavy], ["ML_BHEAVY", "↓ + " + heavy], ["ML_RUN", reader.label("A_SPRINT") + " + " + light],
-			["ML_JUMP", reader.label("A_JUMP") + "  " + light], ["ML_RIPOSTE", light], ["ML_KICK", reader.label("A_KICK")], ["ML_GRAB", reader.label("A_GRAB")]]:
+			["ML_JUMP", reader.label("A_JUMP") + "  " + light], ["ML_RIPOSTE", light], ["ML_KICK", reader.label("A_KICK")], ["ML_GRAB", reader.label("A_GRAB")], ["ML_HURL", reader.label("A_GRAB") + "  ↑ ↓ ← →"], ["ML_THROW", reader.label("A_THROW")]]:
 		line.call(right, tr(row[0]), row[1])
 	v.add_child(_gap(6))
 	v.add_child(_label(tr("ML_FEINT"), 20, Look.STEEL))

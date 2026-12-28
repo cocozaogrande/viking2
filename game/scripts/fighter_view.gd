@@ -5,13 +5,15 @@ extends Node3D
 ##
 ## Model space: +Z forward, +X to the fighter's left, origin between the feet.
 
-const WEAPON_TIP := {"sword": 0.84, "dane_axe": 1.1}
+const WEAPON_TIP := {"sword": 0.84, "dane_axe": 1.1, "spear": 1.15}
+const WEAPON := {"kari": "spear", "eirik": "sword", "torvald": "dane_axe"}
 
 var fighter_id := "eirik"
 var weapon_name := "sword"
 var skeleton: Skeleton3D
 var weapon: Node3D
 var shield: Node3D
+var javelin: Node3D  # in hand only while throwing
 var weapon_tip := Vector3.ZERO
 var weapon_base := Vector3.ZERO
 var head_position := Vector3.ZERO
@@ -72,7 +74,10 @@ class Pose:
 	var foot_r := Vector3(-0.17, 0, -0.26)
 	var tilt := 0.0  # whole body, about the side axis
 	var lift := 0.0
+	var slide := 0.0  # whole body, along the facing
 	var planted := 1.0
+	var toes := 0.0  # right foot pulled up toward the shin, for kicks
+	var arm := 0.0  # 1 frees the left hand from the haft
 
 	func mixed(o: Pose, t: float) -> Pose:
 		var p := Pose.new()
@@ -89,7 +94,10 @@ class Pose:
 		p.foot_r = foot_r.lerp(o.foot_r, t)
 		p.tilt = lerpf(tilt, o.tilt, t)
 		p.lift = lerpf(lift, o.lift, t)
+		p.slide = lerpf(slide, o.slide, t)
 		p.planted = lerpf(planted, o.planted, t)
+		p.toes = lerpf(toes, o.toes, t)
+		p.arm = lerpf(arm, o.arm, t)
 		return p
 
 	static func _arc(a: Vector3, b: Vector3, t: float) -> Vector3:
@@ -115,7 +123,7 @@ var _last_vel := Vector3.ZERO
 func setup(duel: SkjaldDuel, id: String) -> void:
 	_duel = duel
 	fighter_id = id
-	weapon_name = "sword" if id == "eirik" else "dane_axe"
+	weapon_name = WEAPON[id]
 	_tip_length = WEAPON_TIP[weapon_name]
 	var body: Node3D = load("res://assets/%s.glb" % id).instantiate()
 	add_child(body)
@@ -127,6 +135,8 @@ func setup(duel: SkjaldDuel, id: String) -> void:
 	weapon = _take(gear, weapon_name)
 	if weapon_name == "sword":
 		shield = _take(gear, "shield")
+	javelin = _take(gear, "javelin")
+	javelin.visible = false
 	gear.free()
 
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fighters.json"))[id]
@@ -223,7 +233,7 @@ func update_view(s: Dictionary, foe: Dictionary, dt: float, over: bool) -> void:
 	var speed := 16.0
 	match state:
 		"Active": speed = 60.0
-		"Startup": speed = 26.0
+		"Startup": speed = 26.0 if s.move < 0 or _duel.move_info(s.move).slot != "KICK" else 48.0
 		"Hitstun", "Blockstun", "Parry", "Execution", "Grab", "Grabbed": speed = 30.0
 		"Recovery": speed = 18.0
 		"Knockdown", "Dead", "Launched": speed = 14.0
@@ -263,6 +273,16 @@ func _guard() -> Pose:
 		p.edge = Vector3(0.1, -0.5, 0.8)
 		p.shield = Vector3(0.12, 1.17 + 0.01 * breathe, 0.42)
 		p.shield_face = Vector3(0.12, 0.06, 1)
+	elif weapon_name == "spear":
+		p.hips = Vector3(0.014 * sway, -0.17 + 0.009 * breathe, 0.0)
+		p.hips_rot = Vector3(0.08, -0.62, 0)
+		p.chest_rot = Vector3(0.26 + 0.016 * breathe, -0.42, 0)
+		p.head_rot.x = -0.05
+		p.foot_l = Vector3(0.20, 0, 0.36)
+		p.foot_r = Vector3(-0.22, 0, -0.38)
+		p.grip = Vector3(-0.30, 0.98 + 0.014 * breathe, 0.12)
+		p.blade = Vector3(0.24, 0.16, 0.95)
+		p.edge = Vector3(0.1, -0.9, 0.2)
 	else:
 		p.hips = Vector3(0.012 * sway, -0.09 + 0.007 * breathe, 0)
 		p.hips_rot = Vector3(0.06, -0.5, 0)
@@ -290,7 +310,15 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 		p.hips.x += 0.02 * local_vel.x
 		p.hips.y -= 0.02 * clampf(speed, 0, 2) - 0.018 * absf(sin(_phase))
 		p.chest_rot.y += 0.07 * sin(_phase)
-		if weapon_name == "dane_axe":
+		if weapon_name == "spear":
+			# Spear low behind, body thrown forward over the leading knee.
+			p.grip = p.grip.lerp(Vector3(-0.44, 0.90, -0.12 + 0.12 * sin(_phase)), run)
+			p.blade = Pose._arc(p.blade, Vector3(-0.30, -0.12, -0.95), run)
+			p.shield = p.shield.lerp(Vector3(0.40, 1.06, 0.10 - 0.26 * sin(_phase)), run)
+			p.arm = run
+			p.chest_rot.x += 0.16 * run
+			p.chest_rot.y -= 0.16 * sin(_phase) * run
+		elif weapon_name == "dane_axe":
 			p.grip = p.grip.lerp(Vector3(-0.24, 0.98, 0.26), run)
 			p.blade = Pose._arc(p.blade, Vector3(0.45, 0.35, -0.82), run)
 		else:
@@ -347,20 +375,25 @@ func _target(s: Dictionary, foe: Dictionary, over: bool, dt: float) -> Pose:
 			p.hips.y -= 0.42 * k
 			p.chest_rot.x += 0.75 * k
 			p.tilt = -0.9 * k * k
-		"Grab":
-			var pull := smoothstep(4.0, 22.0, s.frame)
-			var fling := smoothstep(24.0, 30.0, s.frame)
-			p.chest_rot = Vector3(0.22, lerpf(-0.3, 0.7, fling), 0)
-			p.shield = Vector3(0.1, 1.32, lerpf(0.62, 0.4, pull))
-			p.shield_face = Vector3(0.2, 0.4, 0.9)
-			p.grip = Vector3(-0.22, 1.3, 0.5)
-			p.blade = Vector3(0.7, 0.6, 0.1)
-			p.hips.z = 0.08
+		"Grab": _hoist(p, s)
 		"Grabbed":
-			p.chest_rot = Vector3(-0.2 + 0.1 * sin(s.frame * 0.9), 0.1, 0.12)
-			p.head_rot.x = -0.25
-			p.grip = Vector3(-0.42, 1.12, 0.1)
-			p.hips.z = -0.06
+			# Carried on the back over the thrower's head, kicking.
+			var up := smoothstep(10.0, 27.0, s.frame)
+			var kick := sin(s.frame * 0.75)
+			p.planted = 0.0
+			p.tilt = -1.42 * up
+			p.lift = 0.92 * up
+			p.slide = 1.25 * up
+			p.hips = Vector3(0, -0.04, -0.05)
+			p.chest_rot = Vector3(lerpf(0.25, -0.35, up), 0.1 * kick, 0.10)
+			p.head_rot = Vector3(lerpf(0.2, -0.45, up), 0.15 * kick, 0)
+			p.foot_l = Vector3(0.16, 0.10 + 0.20 * up + 0.12 * kick * up, 0.10 + 0.22 * up)
+			p.foot_r = Vector3(-0.15, 0.08 + 0.14 * up - 0.12 * kick * up, 0.04 + 0.12 * up)
+			p.grip = Vector3(-0.56, 1.10 + 0.08 * kick, 0.16)
+			p.blade = Vector3(-0.6, 0.5, 0.5)
+			p.shield = Vector3(0.52, 1.12 - 0.08 * kick, 0.20)
+			p.shield_face = Vector3(0.7, 0.2, 0.7)
+			p.arm = 1.0
 		"Execution": _execution(p, s)
 	if over and state in ["Idle", "Move", "Recovery"]:
 		_victory = minf(1.0, _victory + dt * 1.2)
@@ -391,13 +424,20 @@ func _attack(p: Pose, s: Dictionary) -> void:
 			_kick(p, s)
 			return
 		"GRAB":
+			# Both hands shoot out for the collar while the back leg drives in.
 			var r := _u(s, "startup") if state == "Startup" else (1.0 if state == "Active" else 1.0 - _u(s, "recovery"))
-			var reach := r * r
-			p.shield = p.shield.lerp(Vector3(0.12, 1.34, 0.68), reach)
+			var reach := r * r * (3.0 - 2.0 * r)
+			p.arm = 1.0
+			p.shield = p.shield.lerp(Vector3(0.14, 1.34, 0.72), reach)
 			p.shield_face = Vector3(0.3, 0.5, 0.8)
-			p.grip = p.grip.lerp(Vector3(-0.3, 1.3, 0.4), reach)
-			p.chest_rot += Vector3(0.25, -0.15, 0) * reach
-			p.hips.z += 0.12 * reach
+			p.grip = p.grip.lerp(Vector3(-0.24, 1.26, 0.56), reach)
+			p.blade = Pose._arc(p.blade, Vector3(-0.55, 0.75, -0.2), reach)
+			p.chest_rot = p.chest_rot.lerp(Vector3(0.42, -0.10, 0), reach)
+			p.hips += Vector3(0, -0.10, 0.20) * reach
+			p.foot_l = p.foot_l.lerp(Vector3(0.18, 0, 0.52), reach)
+			return
+		"THROW":
+			_hurl(p, s)
 			return
 		"BH":
 			if m["class"] == "counter":
@@ -500,24 +540,83 @@ func _place_weapon(p: Pose, m: Dictionary, pivot: Vector3, yaw: float, pitch: fl
 	p.edge = Pose._arc(p.edge, sweep, amount)
 
 
+## Front kick: the knee comes up first with the shin folded under it, then the leg snaps out straight
+## with the toes pulled back, so the ball of the foot lands. It folds again before it comes down.
 func _kick(p: Pose, s: Dictionary) -> void:
-	var k := 0.0
+	var knee := 0.0
+	var snap := 0.0
 	if s.state == "Startup":
 		var t := _u(s, "startup")
-		k = smoothstep(0.6, 1.0, t)
-		p.foot_r = Vector3(-0.08, lerpf(0.0, 0.62, smoothstep(0.1, 0.7, t)), lerpf(-0.2, 0.25, t))
+		knee = smoothstep(0.0, 0.42, t)
+		snap = smoothstep(0.52, 0.86, t)
 	elif s.state == "Active":
-		k = 1.0
+		knee = 1.0
+		snap = 1.0
 	else:
-		k = 1.0 - smoothstep(0.1, 0.6, _u(s, "recovery"))
-	if s.state != "Startup" or k > 0.0:
-		p.foot_r = p.foot_r.lerp(Vector3(-0.04, 0.98, 0.98), k)
+		var t := _u(s, "recovery")
+		snap = 1.0 - smoothstep(0.12, 0.42, t)
+		knee = 1.0 - smoothstep(0.45, 0.92, t)
 	p.planted = 0.0
-	p.foot_l = Vector3(0.1, 0, 0.02)
-	p.chest_rot = Vector3(-0.28 * k + 0.05, -0.2, 0.05)
-	p.hips_rot = Vector3(-0.25 * k, 0.1, 0)
-	p.hips = Vector3(0.05, -0.03, 0.08 * k)
-	p.grip += Vector3(-0.06, 0.0, -0.1) * k
+	p.arm = knee
+	p.toes = knee
+	var folded := Vector3(-0.07, 0.66, 0.20)
+	var out := Vector3(-0.03, 1.36, 0.88)
+	p.foot_r = p.foot_r.lerp(folded, knee).lerp(out, snap)
+	p.foot_l = p.foot_l.lerp(Vector3(0.07, 0, 0.03), knee)
+	p.hips = p.hips.lerp(Vector3(0.05, 0.0, 0.05 + 0.04 * snap), knee)
+	p.hips_rot = p.hips_rot.lerp(Vector3(-0.12 - 0.34 * snap, 0.22, 0.05), knee)
+	p.chest_rot = p.chest_rot.lerp(Vector3(0.10 - 0.68 * snap, -0.12 - 0.22 * snap, 0.0), knee)
+	p.head_rot.x = 0.30 * snap
+	p.grip = p.grip.lerp(Vector3(-0.34, 1.22, 0.24 - 0.12 * snap), knee)
+	p.blade = Pose._arc(p.blade, Vector3(-0.30, 0.90, -0.15), knee)
+	p.shield = p.shield.lerp(Vector3(0.30, 1.30, 0.34 - 0.10 * snap), knee)
+	p.shield_face = Pose._arc(p.shield_face, Vector3(0.6, 0.1, 0.8), knee)
+
+
+## Javelin throw: arm cocked behind the ear, the free hand aims, then hip, chest and arm whip through.
+func _hurl(p: Pose, s: Dictionary) -> void:
+	var cock := 0.0
+	var whip := 0.0
+	if s.state == "Startup":
+		var t := _u(s, "startup")
+		cock = smoothstep(0.0, 0.5, t)
+		whip = smoothstep(0.78, 1.0, t)
+	elif s.state == "Active":
+		cock = 1.0
+		whip = 1.0
+	else:
+		cock = 1.0 - smoothstep(0.35, 1.0, _u(s, "recovery"))
+		whip = 1.0
+	p.arm = cock
+	p.foot_l = p.foot_l.lerp(Vector3(0.16, p.foot_l.y, 0.50), cock)
+	p.foot_r = p.foot_r.lerp(Vector3(-0.18, p.foot_r.y + 0.05 * whip, -0.42 + 0.10 * whip), cock)
+	p.hips = p.hips.lerp(Vector3(0, -0.14, -0.14).lerp(Vector3(0, -0.12, 0.20), whip), cock)
+	p.hips_rot = p.hips_rot.lerp(Vector3(-0.06, -0.80, 0).lerp(Vector3(0.18, 0.25, 0), whip), cock)
+	p.chest_rot = p.chest_rot.lerp(Vector3(-0.26, -1.05, 0.10).lerp(Vector3(0.52, 0.62, 0), whip), cock)
+	p.grip = p.grip.lerp(Vector3(-0.42, 1.66, -0.36).lerp(Vector3(-0.02, 1.36, 0.70), whip), cock)
+	p.blade = Pose._arc(p.blade, Vector3(0.10, 0.12, 1.0).lerp(Vector3(0.05, -0.45, 1.0), whip), cock)
+	p.shield = p.shield.lerp(Vector3(0.10, 1.48, 0.62).lerp(Vector3(0.44, 1.02, -0.06), whip), cock)
+	p.shield_face = Pose._arc(p.shield_face, Vector3(0.9, 0.2, 0.3), cock)
+
+
+## Takes hold, sinks, drives the opponent overhead and hurls them away.
+func _hoist(p: Pose, s: Dictionary) -> void:
+	var f: float = s.frame
+	var up := smoothstep(10.0, 27.0, f)
+	var fling := smoothstep(35.0, 40.0, f)
+	var done := smoothstep(44.0, 54.0, f)
+	var sink := sin(clampf(f / 14.0, 0.0, 1.0) * PI)
+	p.arm = 1.0 - done
+	p.foot_l = Vector3(0.22, 0, 0.30 + 0.14 * fling)
+	p.foot_r = Vector3(-0.22, 0, -0.26)
+	p.hips = p.hips.lerp(Vector3(0, -0.10 - 0.22 * sink + 0.07 * up - 0.10 * fling, 0.02 + 0.12 * fling), 1.0 - done)
+	p.hips_rot = p.hips_rot.lerp(Vector3(0.05, -0.1, 0), 1.0 - done)
+	p.chest_rot = p.chest_rot.lerp(Vector3(0.40 * sink - 0.24 * up, 0.0, 0).lerp(Vector3(0.62, 0.0, 0), fling), 1.0 - done)
+	p.head_rot.x = -0.30 * up * (1.0 - fling)
+	p.shield = p.shield.lerp(Vector3(0.18, 1.28, 0.50).lerp(Vector3(0.24, 1.96, 0.10), up).lerp(Vector3(0.24, 1.26, 0.70), fling), 1.0 - done)
+	p.shield_face = Pose._arc(p.shield_face, Vector3(0.8, 0.4, 0.2), 1.0 - done)
+	p.grip = p.grip.lerp(Vector3(-0.22, 1.24, 0.48).lerp(Vector3(-0.26, 1.96, 0.08), up).lerp(Vector3(-0.22, 1.22, 0.68), fling), 1.0 - done)
+	p.blade = Pose._arc(p.blade, Vector3(-0.75, 0.30, -0.35), 1.0 - done)
 
 
 func _block(p: Pose, s: Dictionary, stunned: bool) -> void:
@@ -629,7 +728,12 @@ func _dodge(p: Pose, s: Dictionary) -> void:
 	var trail := Vector3(dir.x, 0, dir.z) * -0.40 * push
 	p.foot_l = Vector3(0.14, 0.05 * push, 0.18) + trail * (0.35 if dir.x > 0.0 else 1.0) + Vector3(0, 0.12, 0) * push
 	p.foot_r = Vector3(-0.15, 0.02, -0.16) + trail * (1.0 if dir.x > 0.0 else 0.35) + Vector3(0, 0.03, 0) * push
-	if weapon_name == "sword":
+	if weapon_name == "spear":
+		p.grip = Vector3(-0.44, 0.92, -0.10 * dir.z)
+		p.blade = Vector3(-0.35, 0.05, -0.9)
+		p.shield = Vector3(0.42, 0.98, -0.20 * dir.z)
+		p.arm = 1.0
+	elif weapon_name == "sword":
 		p.grip = Vector3(-0.46, 0.94, -0.16 * dir.z)
 		p.blade = Vector3(-0.3, 0.05, -0.9)
 		p.shield = Vector3(0.36, 1.12, 0.30)
@@ -994,7 +1098,10 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 		var side: String = ["L", "R"][i]
 		var foot: Foot = _feet[i]
 		var yaw := wrapf(foot.yaw - rotation.y, -PI, PI) + (0.12 if side == "L" else -0.75) * (1.0 - clampf(s.vel.length() / 4.0, 0, 1))
-		var toe := foot.lifted * 2.2 if p.planted > 0.5 else 0.3
+		var toe := foot.lifted * 2.2 if p.planted > 0.5 else 0.3 * (1.0 - p.toes)
+		if side == "R":
+			toe -= 1.35 * p.toes
+			yaw *= 1.0 - p.toes
 		var frame := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, toe)
 		var ankle := feet[i] + Vector3(0, _rest["foot." + side].y + foot.lifted * 0.3, 0)
 		var start := _child("thigh." + side, "hips")
@@ -1025,7 +1132,8 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 		weapon.transform = Transform3D(frame, held)
 	else:
 		held = _arm("R", grip + blade * 0.12, blade, Vector3.ZERO, chest) - blade * 0.12
-		if s.state == "Grab" or (s.move >= 0 and _duel.move_info(s.move).slot == "GRAB"):
+		if p.arm > 0.5:
+			_free = 1.0
 			_arm("L", shield_at, Vector3(-0.6, 0.6, 0.2), Vector3(0, 0, 1), chest)
 		else:
 			# The rear hand slides along the haft to where the arm clears the chest, or lets go.
@@ -1046,7 +1154,7 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 	# Falling and rolling turn the whole body about the hips.
 	var root := Transform3D(Basis(Vector3.RIGHT, p.tilt), Vector3.ZERO)
 	var pivot := Vector3(0, 0.02, -0.12)
-	root.origin = pivot - root.basis * pivot + Vector3(0, p.lift, -0.35 * sin(-p.tilt))
+	root.origin = pivot - root.basis * pivot + Vector3(0, p.lift, -0.35 * sin(-p.tilt) + p.slide)
 	if s.state == "Jump" and s.jumps == 2 and s.frame < 24.0:
 		# The second jump is a tucked flip in the direction of travel.
 		var turn := smoothstep(0.0, 1.0, s.frame / 24.0) * TAU
@@ -1067,7 +1175,12 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 			var middle := Vector3(0, 0.95, 0)
 			root = Transform3D(Basis(axis, smoothstep(0.0, 1.0, _u(s, "startup")) * TAU), Vector3.ZERO)
 			root.origin = middle - root.basis * middle
-	for item: Node3D in [weapon, shield]:
+	# A throwing spear takes the place of the weapon until it has left the hand.
+	var hurling: bool = s.move >= 0 and s.state in ["Startup", "Active", "Recovery"] and _duel.move_info(s.move).slot == "THROW"
+	javelin.visible = hurling and s.state == "Startup"
+	weapon.visible = not hurling or (s.state == "Recovery" and s.frame > s.recovery * 0.75)
+	javelin.transform = weapon.transform
+	for item: Node3D in [weapon, shield, javelin]:
 		if item:
 			item.transform = root * item.transform
 	for bone: String in _bones:

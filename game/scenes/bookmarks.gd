@@ -20,7 +20,7 @@ func _ready() -> void:
 	while not game.loaded:
 		await get_tree().process_frame
 	RenderingServer.render_loop_enabled = false
-	game.begin("duel", "eirik")
+	game.begin("duel", "kari")
 	for i in 200:
 		await get_tree().process_frame
 	game.set_process(false)

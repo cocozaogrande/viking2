@@ -2,7 +2,7 @@ class_name Hud
 extends Control
 ## Everything drawn over the fight: bars, callouts, prompts and round marks.
 
-var names: Array[String] = ["eirik", "torvald"]
+var names: Array[String] = ["kari", "eirik"]
 var wins := [0, 0]
 var goal := 2
 var fighters: Array = []
@@ -167,6 +167,12 @@ func _draw_fighter(i: int, x: float, flip: bool) -> void:
 		draw_colored_polygon(pts, Color(Look.STEEL if k < f.instinct else Look.NIGHT, a * (1.0 if k < f.instinct else 0.6)))
 	if names[i] == "eirik" and f.shield > 0.0:
 		_bar(x0 + (0.0 if not flip else w * 0.7), 96, w * 0.3, 4, f.shield / 100.0, Color(0.62, 0.47, 0.30), flip, a)
+	for k in 3:  # throwing spears left
+		var q := Vector2(x0 + 8.0 + k * 17.0, 98) if not flip else Vector2(x0 + w - 22.0 - k * 17.0, 98)
+		var on: bool = k < f.spears
+		var c := Color(Look.OCHRE if on else Look.NIGHT, a * (1.0 if on else 0.6))
+		draw_line(q + Vector2(0, 14), q + Vector2(9, 3), c, 2.0, true)
+		draw_colored_polygon(PackedVector2Array([q + Vector2(14, -3), q + Vector2(11.5, 5), q + Vector2(6.5, 1)]), c)
 	for k in goal:  # rounds won
 		var c := Vector2(x0 + w + 26.0 + k * 24.0, 62) if not flip else Vector2(x0 - 26.0 - k * 24.0, 62)
 		draw_circle(c, 9, Color(Look.NIGHT, 0.75 * a))

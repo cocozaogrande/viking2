@@ -131,6 +131,7 @@ Dictionary SkjaldDuel::fighter(int i) const {
     d["combo"] = f.combo;
     d["riposte"] = f.riposte;
     d["hover"] = f.hover;
+    d["spears"] = f.spears;
     d["performer"] = f.performer != 0;
     d["dodge_dir"] = gv(f.dodgeDir);
     d["jumps"] = f.jumps;
@@ -154,14 +155,30 @@ Dictionary SkjaldDuel::status() const {
     return d;
 }
 
+Array SkjaldDuel::shots() const {
+    Array out;
+    for (int i = 0; i < skj::kShots; ++i) {
+        const skj::Shot &s = world_.shots[i], &p = previous_.shots[i];
+        if (!s.live) continue;
+        Dictionary d;
+        d["id"] = s.id;
+        d["owner"] = s.owner;
+        d["pos"] = gv(p.live && p.id == s.id ? skj::lerp(p.pos, s.pos, stepper_.alpha()) : s.pos);
+        d["vel"] = gv(s.vel);
+        out.push_back(d);
+    }
+    return out;
+}
+
 Array SkjaldDuel::take_events() {
-    static const char* names[] = {
-        "swing",         "hit",           "block",        "parry",       "counter",
-        "perfect_dodge", "posture_break", "shield_break", "wall_bounce", "wall_splat",
-        "charge",        "dodge",         "feint",        "jump",        "land",
-        "grab_start",    "grab_break",    "throw",        "execution",   "execution_contact",
-        "berserk",       "exhausted",     "winded",       "absorb",      "unblockable",
-        "death",         "step",          "launch",       "slam",        "air_tech"};
+    static const char* names[] = {"swing",       "hit",           "block",         "parry",
+                                  "counter",     "perfect_dodge", "posture_break", "shield_break",
+                                  "wall_bounce", "wall_splat",    "charge",        "dodge",
+                                  "feint",       "jump",          "land",          "grab_start",
+                                  "grab_break",  "throw",         "execution",     "execution_contact",
+                                  "berserk",     "exhausted",     "winded",        "absorb",
+                                  "unblockable", "death",         "step",          "launch",
+                                  "slam",        "air_tech",      "hurl",          "stick"};
     Array out;
     for (const skj::Event& e : events_) {
         Dictionary d;
@@ -181,10 +198,10 @@ Array SkjaldDuel::take_events() {
 Dictionary SkjaldDuel::move_info(int index) const {
     Dictionary d;
     if (index < 0 || index >= int(gd_.moves.size())) return d;
-    static const char* classes[] = {"light", "heavy", "kick", "grab", "counter", "riposte"};
-    static const char* slots[] = {"L1",   "L2",   "L3", "FL",     "BL",  "SL", "NH",      "HH",
-                                  "FH",   "BH",   "RL", "RH",     "JL",  "JH", "RIPOSTE", "KICK",
-                                  "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3"};
+    static const char* classes[] = {"light", "heavy", "kick", "grab", "counter", "riposte", "throw"};
+    static const char* slots[] = {"L1",   "L2",   "L3", "FL",     "BL",  "SL",  "NH",      "HH",
+                                  "FH",   "BH",   "RL", "RH",     "JL",  "JH",  "RIPOSTE", "KICK",
+                                  "GRAB", "RISE", "L4", "LAUNCH", "JL2", "JL3", "THROW"};
     static const char* types[] = {"cut", "pierce", "blunt"};
     const skj::Move& m = gd_.moves[index];
     d["id"] = String(m.id.c_str());
@@ -274,6 +291,7 @@ void SkjaldDuel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("fighter", "index"), &SkjaldDuel::fighter);
     ClassDB::bind_method(D_METHOD("status"), &SkjaldDuel::status);
     ClassDB::bind_method(D_METHOD("take_events"), &SkjaldDuel::take_events);
+    ClassDB::bind_method(D_METHOD("shots"), &SkjaldDuel::shots);
     ClassDB::bind_method(D_METHOD("move_info", "index"), &SkjaldDuel::move_info);
     ClassDB::bind_method(D_METHOD("blade_path", "index", "u"), &SkjaldDuel::blade_path);
     ClassDB::bind_method(D_METHOD("debug_hurtboxes", "index"), &SkjaldDuel::debug_hurtboxes);

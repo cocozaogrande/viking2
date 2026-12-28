@@ -18,8 +18,9 @@ enum Button : uint16_t {
     BtnJump = 1 << 8,
     BtnBreath = 1 << 9,
     BtnSprint = 1 << 10,
+    BtnThrow = 1 << 11,
 };
-inline constexpr int kButtonCount = 11;
+inline constexpr int kButtonCount = 12;
 
 // The stick is in world space, so replays do not depend on the camera.
 struct InputFrame {
@@ -94,6 +95,7 @@ struct Fighter {
     int32_t airDash = 0;  // spent until landing
     int32_t hover = 0;    // ticks of slow falling left while trading blows in the air
     int32_t held = 0;
+    int32_t spears = 0, spearTimer = 0;  // throwing spears at hand
     float stickX = 0, stickZ = 0;
 };
 
@@ -109,6 +111,17 @@ inline constexpr Platform kPlatforms[] = {{7.0f, 3.6f, 1.7f, 1.4f},
 float floorAt(Vec3 p);
 inline bool aloft(const Fighter& f) { return f.pos.y > floorAt(f.pos) + 0.01f; }
 
+// A spear in flight.
+struct Shot {
+    int32_t live = 0;  // ticks left, 0 when unused
+    int32_t owner = 0;
+    int32_t move = 0;
+    int32_t id = 0;
+    int32_t dodged = 0;
+    Vec3 pos, vel;
+};
+inline constexpr int kShots = 6;
+
 struct World {
     int32_t tick = 0;
     int32_t hitStop = 0;
@@ -116,7 +129,9 @@ struct World {
     int32_t winner = -1;  // 0 or 1, 2 = both fell on the same tick
     int32_t illegalTransitions = 0;
     int32_t stateTimeouts = 0;
+    int32_t thrown = 0;
     Fighter f[2];
+    Shot shots[kShots];
 };
 
 enum class EventType : int32_t {
@@ -149,7 +164,9 @@ enum class EventType : int32_t {
     StepRun,
     Launch,
     Slam,
-    AirTech
+    AirTech,
+    Hurl,
+    Stick
 };
 struct Event {
     EventType type;

@@ -11,7 +11,7 @@ const DUMMY := SkjaldDuel.DUMMY
 var duel := SkjaldDuel.new()
 var phase := Phase.ATTRACT
 var mode := "duel"
-var warrior := "eirik"
+var warrior := "kari"
 var views: Array[FighterView] = []
 var camera := Camera3D.new()
 var arena := Arena.new()
@@ -23,7 +23,12 @@ var inputs: Array[PlayerInput] = [PlayerInput.new(), PlayerInput.new()]
 var loaded := false
 var auto_play := false  ## lets a test drive the player's side with the AI
 
-var _names: Array[String] = ["eirik", "torvald"]
+var _names: Array[String] = ["kari", "eirik"]
+var _cast := {}
+var _foe := "torvald"
+var _flying: Array[Node3D] = []
+var _stuck: Array[Node3D] = []
+var _stuck_next := 0
 var _screen := ColorRect.new()
 var _state: Array = []
 var _wins := [0, 0]
@@ -80,11 +85,13 @@ func _ready() -> void:
 	camera.far = 700.0
 	add_child(camera)
 	camera.make_current()
-	for id in _names:
+	for id: String in FighterView.WEAPON:
 		var v := FighterView.new()
 		add_child(v)
 		v.setup(duel, id)
-		views.append(v)
+		_cast[id] = v
+	_choose_views()
+	_make_spears()
 	await _seat_crowd()
 	var lines := MeshInstance3D.new()
 	lines.mesh = _debug_mesh
@@ -128,7 +135,8 @@ func _seat_crowd() -> void:
 		return  # baking needs a renderer
 	# Two calm poses per warrior are enough once size, place and angle vary.
 	var poses: Array[Dictionary] = []
-	duel.start("eirik", "torvald", BOT, BOT, 0, 1)
+	duel.start(_names[0], _names[1], BOT, BOT, 0, 1)
+	var plain := {}  # the crowd goes without the outline pass
 	for cheer in [false, true]:
 		for i in 2:
 			var v := views[i]
@@ -149,14 +157,15 @@ func _seat_crowd() -> void:
 				var materials: Array[Material] = []
 				for s in mesh.get_surface_count():
 					var mat := n.get_surface_override_material(s)
-					if mat is ShaderMaterial:
-						continue  # layered hair is too heavy for a crowd
+					if not plain.has(mat):
+						plain[mat] = mat.duplicate()
+						plain[mat].next_pass = null
 					var arrays := mesh.surface_get_arrays(s)
 					arrays[Mesh.ARRAY_BONES] = null
 					arrays[Mesh.ARRAY_WEIGHTS] = null
 					_thin(arrays)
 					keep.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-					materials.append(mat)
+					materials.append(plain[mat])
 				parts.append({"mesh": keep, "at": home * n.global_transform, "materials": materials})
 			poses.append({"parts": parts})
 	arena.seat_crowd(poses)
@@ -226,14 +235,15 @@ func begin(new_mode: String, who: String) -> void:
 		_debug[d] = false
 	_debug_mesh.clear_surfaces()
 	_dummy_mode = 0
+	# Each new match brings the next of the other two.
+	var others: Array = _cast.keys().filter(func(id: String) -> bool: return id != who)
+	_foe = others[(others.find(_foe) + 1) % others.size()]
 	_next_round()
 
 
 func _next_round() -> void:
-	var foe := "torvald" if warrior == "eirik" else "eirik"
-	_names = [warrior, foe]
-	if views[0].fighter_id != warrior:
-		views.reverse()
+	_names = [warrior, _foe]
+	_choose_views()
 	var a := BOT if mode == "watch" or auto_play else HUMAN
 	var b := HUMAN if mode == "versus" else (DUMMY if mode == "training" and _dummy_mode != 3 else BOT)
 	_start(a, b, Settings.values.difficulty)
@@ -260,12 +270,60 @@ func _next_round() -> void:
 	Sfx.set_heat(0.7)
 
 
+func _choose_views() -> void:
+	views = [_cast[_names[0]], _cast[_names[1]]]
+	for v: FighterView in _cast.values():
+		v.visible = v in views
+
+
+## Spears in the air and spears left in the ground.
+func _make_spears() -> void:
+	var streak := CylinderMesh.new()
+	streak.top_radius = 0.012
+	streak.bottom_radius = 0.0
+	streak.height = 2.4
+	streak.radial_segments = 5
+	streak.rings = 1
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color(1.0, 0.95, 0.8, 0.35)
+	streak.material = glow
+	for i in 14:
+		var n: Node3D = views[0].javelin.duplicate()
+		n.visible = false
+		add_child(n)
+		if i < 6:
+			var tail := MeshInstance3D.new()
+			tail.mesh = streak
+			tail.position.y = -1.8
+			tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			n.add_child(tail)
+			_flying.append(n)
+		else:
+			_stuck.append(n)
+
+
+static func _along(dir: Vector3) -> Basis:
+	return Basis(Quaternion(Vector3.UP, dir.normalized())) if dir.normalized().dot(Vector3.UP) > -0.999 else Basis(Vector3.RIGHT, PI)
+
+
+func _draw_spears() -> void:
+	var shots: Array = duel.shots()
+	for i in _flying.size():
+		_flying[i].visible = i < shots.size()
+		if i < shots.size():
+			_flying[i].transform = Transform3D(_along(shots[i].vel), shots[i].pos)
+
+
 func _start(a: int, b: int, level: int) -> void:
 	duel.start(_names[0], _names[1], a, b, level, randi())
 	for v in views:
 		v.reset()
 	hud.reset()
 	vfx.clear()
+	for n in _flying + _stuck:
+		n.visible = false
 	_exec = {}
 	_slow_left = 0.0
 	_slow = 1.0
@@ -342,7 +400,7 @@ func _training_key(key: int) -> void:
 
 func _fill(s: Dictionary, i: int) -> Dictionary:
 	# The one struck by a sword sinks to the knees; the axe fells its victim standing.
-	s["kneel"] = views[1 - i].weapon_name == "dane_axe"
+	s["kneel"] = views[1 - i].weapon_name != "sword"
 	return s
 
 
@@ -392,6 +450,7 @@ func _process(real_dt: float) -> void:
 	for i in 2:
 		views[i].update_view(_state[i], _state[1 - i], view_dt, status.over)
 		_dress_fighter(i, view_dt)
+	_draw_spears()
 	_camera(dt, speed, frozen, status)
 	_phases(status)
 	_feedback(dt)
@@ -468,6 +527,16 @@ func _event(e: Dictionary) -> void:
 	var heavy: bool = info.get("class", "") in ["heavy", "riposte", "counter"]
 	var who := views[a].fighter_id
 	match e.type:
+		"hurl":
+			Sfx.at("whoosh_heavy", pos, quiet, 1.35, 3)
+			Sfx.at("effort_" + who, views[a].head_position, quiet - 3.0, 1.1, 3)
+		"stick":
+			var spear := _stuck[_stuck_next]
+			_stuck_next = (_stuck_next + 1) % _stuck.size()
+			spear.transform = Transform3D(_along(dir), pos - dir.normalized() * 0.62)
+			spear.visible = true
+			Sfx.at("block_haft", pos, quiet - 4.0, 0.8, 3)
+			vfx.dust(pos, 0.7)
 		"swing":
 			Sfx.at("whoosh_heavy" if heavy else "whoosh_light", views[a].weapon_tip, quiet - 5.0, 0.85 if who == "torvald" else 1.05, 3)
 			if heavy or randf() < 0.35:
@@ -551,7 +620,8 @@ func _event(e: Dictionary) -> void:
 			vfx.ring(pos + Vector3(0, 0.1, 0), Color(1.0, 0.8, 0.55), 3.4, 0.35)
 			Sfx.at("body_fall", pos, quiet + 4.0, 0.8)
 			_shake(Vector3.DOWN, 0.7)
-			_call("MSG_SLAM", foe, Color(1.0, 0.45, 0.2))
+			if e.amount == 0.0:
+				_call("MSG_SLAM", foe, Color(1.0, 0.45, 0.2))
 		"air_tech":
 			vfx.ring(views[a].chest_position, Look.STEEL, 1.8, 0.3)
 			_call("MSG_AIRTECH", a, Look.STEEL)

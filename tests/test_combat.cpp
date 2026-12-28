@@ -196,13 +196,16 @@ TEST(feint_only_before_frame_14) {
     CHECK(late.w.f[0].state == State::Startup);
 }
 
-TEST(whiffs_never_cancel) {
+TEST(whiffs_flow_on_only_late) {
     Duel d(8);
     d.tick(BtnLight);
-    d.run(14);
-    for (int i = 0; i < 12; ++i) d.tick(i % 2 ? BtnLight : BtnDodge);
+    CHECK(d.runUntil([&] { return d.w.f[0].state == State::Recovery; }));
+    d.tick(BtnLight);
+    d.run(4);
     CHECK(d.w.f[0].state == State::Recovery);
     CHECK_EQ(d.w.f[0].swing, 1);
+    d.run(10);
+    CHECK_EQ(d.w.f[0].swing, 2);
 }
 
 TEST(light_string_combos_and_scales) {
@@ -524,4 +527,88 @@ TEST(four_lights_connect_with_the_sword) {
     for (const auto& e : d.events) most += e.type == EventType::Hit;
     CHECK(most >= 4);
     CHECK_EQ(d.count(EventType::Slam), 0);
+}
+
+// Players hold the stick toward the foe and mash. That must give a string for every warrior.
+TEST(mashing_light_while_walking_forward_makes_a_string) {
+    for (int who = 0; who < 3; ++who)
+        for (int rhythm : {5, 8, 11, 15, 19}) {
+            Duel d(3.0f, who, 1);
+            d.stick[0] = {0, 0, 1};
+            int best = 0;
+            for (int i = 0; i < 170; ++i) {
+                d.tick(i > 12 && i % rhythm == 0 ? BtnLight : 0);
+                best = std::max(best, d.w.f[1].combo);
+            }
+            if (best < 3) std::printf("  warrior %d rhythm %d best %d\n", who, rhythm, best);
+            CHECK(best >= 3);
+        }
+}
+
+TEST(forward_light_light_heavy_launches) {
+    for (int who = 0; who < 3; ++who) {
+        Duel d(2.0f, who, 1);
+        d.stick[0] = {0, 0, 1};
+        for (int k = 0; k < 2; ++k) {
+            int before = d.w.f[1].combo;
+            d.tick(BtnLight);
+            CHECK(d.runUntil([&] { return d.w.f[1].combo > before; }, 60));
+        }
+        d.tick(BtnHeavy);
+        CHECK(d.runUntil([&] { return d.w.f[1].state == State::Launched; }, 60));
+    }
+}
+
+TEST(a_thrown_spear_hits_from_afar_and_runs_out) {
+    Duel d(10);
+    d.tick(BtnThrow);
+    CHECK(d.runUntil([&] { return d.count(EventType::Hit) == 1; }, 80));
+    CHECK(d.w.f[1].hp < 100);
+    CHECK_EQ(d.w.f[0].spears, 2);
+    for (int k = 0; k < 4; ++k) {
+        d.runUntil([&] { return canAct(d.w.f[0]); });
+        d.tick(BtnThrow);
+        d.run(30);
+    }
+    CHECK_EQ(d.w.f[0].spears, 0);
+    CHECK_EQ(d.count(EventType::Hurl), 3);
+    d.run(static_cast<int>(data().rules.spearTicks) + 5);
+    CHECK(d.w.f[0].spears >= 1);
+}
+
+TEST(a_thrown_spear_can_be_blocked_and_sidestepped) {
+    Duel guard(10);
+    guard.hold[1] = BtnBlock;
+    guard.run(20);
+    guard.tick(BtnThrow);
+    guard.run(70);
+    CHECK_EQ(guard.count(EventType::Block), 1);
+    CHECK_EQ(guard.count(EventType::Hit), 0);
+    CHECK(guard.w.f[1].hp == 100);
+
+    Duel side(10);
+    side.tick(BtnThrow);
+    CHECK(side.runUntil([&] { return side.count(EventType::Hurl) == 1; }));
+    side.stick[1] = {1, 0, 0};
+    side.tick(0, BtnDodge);
+    side.run(70);
+    CHECK_EQ(side.count(EventType::Hit), 0);
+    CHECK_EQ(side.count(EventType::Stick), 1);
+}
+
+TEST(a_grab_hoists_the_victim_and_throws_it_where_the_stick_points) {
+    Duel d(1.0f);
+    d.tick(BtnGrab);
+    CHECK(d.runUntil([&] { return d.w.f[1].state == State::Grabbed; }));
+    d.stick[0] = {1, 0, 0};
+    float top = 0;
+    CHECK(d.runUntil([&] {
+        top = std::max(top, d.w.f[1].pos.y);
+        return d.count(EventType::Throw) == 1;
+    }));
+    CHECK(top > 0.9f);
+    Vec3 from = d.w.f[1].pos;
+    CHECK(d.runUntil([&] { return d.w.f[1].state == State::Knockdown; }));
+    CHECK(d.w.f[1].pos.x - from.x > 3.0f);
+    CHECK_EQ(d.w.illegalTransitions, 0);
 }

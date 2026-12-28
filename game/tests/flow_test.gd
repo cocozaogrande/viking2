@@ -63,6 +63,7 @@ func _ready() -> void:
 	await _touch()
 	await _training()
 	await _air_combo()
+	await _spear_kick_grab()
 	await _matches()
 	print("%d checks, %d failed" % [checks, failures])
 	get_tree().quit(1 if failures else 0)
@@ -220,7 +221,7 @@ func _training() -> void:
 ## Plays launcher, chase, three air cuts and the slam with real keys. With a folder after `--` it also takes pictures.
 func _air_combo() -> void:
 	var out: String = OS.get_cmdline_user_args()[0] if OS.get_cmdline_user_args() else ""
-	for who in ["eirik", "torvald"]:
+	for who in ["kari", "eirik", "torvald"]:
 		game.begin("training", who)
 		for i in 300:
 			await get_tree().process_frame
@@ -276,6 +277,69 @@ func _air_combo() -> void:
 		check(highest > 1.5, "%s launches the opponent (%.1f m)" % [who, highest])
 
 
+## Throws a spear from afar, kicks, then grabs and hurls, with real keys.
+func _spear_kick_grab() -> void:
+	for who in ["kari", "eirik", "torvald"]:
+		game.begin("training", who)
+		for i in 300:
+			await get_tree().process_frame
+			if game.phase == game.Phase.FIGHT:
+				break
+		await frames(60)
+		var before: int = game.duel.fighter(0).spears
+		var hp: float = game.duel.fighter(1).hp
+		var flew := false
+		var hurt := false
+		key(KEY_T, true)
+		await frames(2)
+		key(KEY_T, false)
+		for i in 120:
+			await get_tree().process_frame
+			flew = flew or game._flying[0].visible
+			hurt = hurt or game.duel.fighter(1).hp < hp
+		check(flew, who + " puts a spear in the air")
+		check(before == 3 and hurt, "%s hits from afar with the spear" % who)
+		key(KEY_W, true)
+		for i in 200:
+			await get_tree().process_frame
+			if game.duel.fighter(0).pos.distance_to(game.duel.fighter(1).pos) < 1.35:
+				break
+			if i % 8 == 7:
+				key(KEY_W, false)
+				await frames(2)
+				key(KEY_W, true)
+		key(KEY_W, false)
+		await frames(20)
+		var foot := 0.0
+		key(KEY_F, true)
+		await frames(2)
+		key(KEY_F, false)
+		for i in 40:
+			await get_tree().process_frame
+			foot = maxf(foot, game.views[0]._global["foot.R"].origin.y)
+		check(foot > 0.95, "%s kicks at chest height (%.2f m)" % [who, foot])
+		await frames(60)
+		key(KEY_W, true)
+		for i in 120:
+			await get_tree().process_frame
+			if game.duel.fighter(0).pos.distance_to(game.duel.fighter(1).pos) < 1.25:
+				break
+		key(KEY_W, false)
+		await frames(12)
+		var high := 0.0
+		var held := false
+		key(KEY_G, true)
+		await frames(2)
+		key(KEY_G, false)
+		for i in 140:
+			await get_tree().process_frame
+			var foe: Dictionary = game.duel.fighter(1)
+			held = held or foe.state == "Grabbed"
+			if foe.state in ["Grabbed", "Launched"]:
+				high = maxf(high, game.views[1].chest_position.y)
+		check(held and high > 1.8, "%s lifts the opponent overhead (%.2f m)" % [who, high])
+
+
 ## Whole matches between bots: executions, deaths, rounds, results, rematch, leaving. Feet are measured on the way.
 func _matches() -> void:
 	game.auto_play = true
@@ -287,7 +351,7 @@ func _matches() -> void:
 	var slides: Array[float] = []
 	var was_exec := false
 	for m in 6:
-		game.begin("duel", "eirik" if m % 2 == 0 else "torvald")
+		game.begin("duel", ["kari", "eirik", "torvald"][m % 3])
 		var held := [Vector3.INF, Vector3.INF, Vector3.INF, Vector3.INF]
 		var n := 0
 		while game.phase != game.Phase.RESULT and n < 60 * 240:

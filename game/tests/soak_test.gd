@@ -19,7 +19,7 @@ func _ready() -> void:
 	var memory := 0.0
 	var stalled := false
 	while frame < total and not stalled:
-		game.begin("duel", "eirik" if matches % 2 == 0 else "torvald")
+		game.begin("duel", ["kari", "eirik", "torvald"][matches % 3])
 		since = 0
 		while game.phase != game.Phase.RESULT:
 			await get_tree().process_frame

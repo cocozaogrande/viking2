@@ -132,7 +132,7 @@ def voice(f0, f1, sec, vowel, rough=0.3, breath=0.25, attack=0.03, release=0.12)
 AH = [(720, 1.0), (1180, 0.75), (2500, 0.3), (3400, 0.15)]
 UH = [(520, 1.0), (980, 0.55), (2350, 0.2)]
 OH = [(480, 1.0), (820, 0.7), (2400, 0.18)]
-for who, f in (("eirik", 128), ("torvald", 96)):
+for who, f in (("eirik", 128), ("torvald", 96), ("kari", 142)):
     for i in range(3):
         save(f"effort_{who}_{i}", room(voice(f * (1.1 + 0.08 * i), f * 0.8, 0.24 + 0.04 * i, AH if i != 1 else UH, 0.5, 0.4), 0.3, 0.12), 0.5)
         save(f"pain_{who}_{i}", room(voice(f * (1.45 + 0.1 * i), f * 0.85, 0.3 + 0.05 * i, UH if i != 2 else AH, 0.8, 0.35, 0.012, 0.18), 0.3, 0.12), 0.55)

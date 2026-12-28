@@ -29,6 +29,7 @@ class SkjaldDuel : public godot::RefCounted {
 
     godot::Dictionary fighter(int i) const;
     godot::Dictionary status() const;
+    godot::Array shots() const;
     godot::Array take_events();
     godot::Dictionary move_info(int index) const;
     // Hilt end, then tip, relative to the fighter with yaw 0.

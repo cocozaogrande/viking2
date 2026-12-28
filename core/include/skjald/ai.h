@@ -36,7 +36,7 @@ class Brain {
     int delay_ = 20;
     Mode mode_ = Mode::Hold;
     int modeTicks_ = 30;
-    int seenSwing_ = 0, punishedSwing_ = 0, ownSwing_ = 0, chargeSeen_ = 0, grabbedSeen_ = 0;
+    int seenSwing_ = 0, punishedSwing_ = 0, ownSwing_ = 0, chargeSeen_ = 0, grabbedSeen_ = 0, shotSeen_ = 0;
     int parryAt_ = -1, dodgeAt_ = -1, feintAt_ = -1;
     Vec3 dodgeStick_;
     int guardUntil_ = -1, heavyUntil_ = -1;

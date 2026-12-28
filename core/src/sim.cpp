@@ -57,7 +57,7 @@ constexpr uint32_t allowedFrom(State s) {
         case State::Grab:
             return bit(State::Idle) | bit(State::Recovery) | bit(State::Dead);
         case State::Grabbed:
-            return bit(State::Recovery) | bit(State::Knockdown) | bit(State::Dead);
+            return bit(State::Recovery) | bit(State::Knockdown) | bit(State::Launched) | bit(State::Dead);
         case State::Execution:
             return bit(State::Idle) | bit(State::Knockdown) | bit(State::Dead);
         default:
@@ -225,6 +225,113 @@ struct Sim {
         emit(EventType::Jump, self, -1, f.pos, {}, Zone::Torso, 2);
     }
 
+    void launchSpear(int self, const Fighter& o) {
+        Fighter& f = w.f[self];
+        f.spears--;
+        for (Shot& s : w.shots) {
+            if (s.live) continue;
+            s = {};
+            s.live = 90;
+            s.owner = self;
+            s.move = f.move;
+            s.id = ++w.thrown;
+            s.pos = f.pos + Vec3{0, 1.55f, 0} + fromYaw(f.yaw) * 0.6f;
+            Vec3 to = o.pos + Vec3{0, 1.15f, 0} - s.pos;
+            float t = std::max(0.05f, length(to) / r.spearSpeed);
+            // Leads a running target a little: standing still is hit, changing direction escapes.
+            to += flat(o.vel) * (t * 0.5f);
+            // Someone who has turned away from the target throws straight ahead.
+            Vec3 ahead = fromYaw(f.yaw);
+            if (dot(normalized(flat(to), ahead), ahead) < 0.8f) to = ahead * length(to) + Vec3{0, to.y, 0};
+            s.vel = to * (1.0f / t) + Vec3{0, 0.5f * r.spearGravity * t, 0};
+            emit(EventType::Hurl, self, f.move, s.pos, normalized(s.vel));
+            return;
+        }
+    }
+
+    void updateShots() {
+        for (Shot& s : w.shots) {
+            if (!s.live) continue;
+            s.live--;
+            Vec3 from = s.pos;
+            s.vel.y -= r.spearGravity * kDt;
+            s.pos += s.vel * kDt;
+            Vec3 dir = normalized(s.vel);
+            strike(s, from, dir);
+            if (!s.live) continue;
+            float floor = floorAt(s.pos);
+            if (s.pos.y <= floor || length(flat(s.pos)) > r.arenaRadius + 6) {
+                s.live = 0;
+                emit(EventType::Stick, s.owner, s.move, s.pos, dir, Zone::Torso,
+                     s.pos.y <= floor ? 1.0f : 0.0f);
+            }
+        }
+    }
+
+    void strike(Shot& s, Vec3 from, Vec3 dir) {
+        const Fighter v = w.f[1 - s.owner];
+        const Move& m = gd.moves[s.move];
+        Hurtbox boxes[8];
+        int n = hurtboxes(v, boxes);
+        Candidate c;
+        float best = 0;
+        for (int i = 0; i < n; ++i) {
+            SegmentHit h = closestSegments(from, s.pos, boxes[i].c.a, boxes[i].c.b);
+            float depth = 0.1f + boxes[i].c.r - h.dist;
+            if (depth <= best) continue;
+            best = depth;
+            c.hit = true;
+            c.zone = boxes[i].zone;
+            c.point = lerp(from, s.pos, h.s);
+        }
+        if (!c.hit) return;
+        c.radius = m.reach;
+        // The blow comes from where the spear is, not from where its thrower stands now.
+        Fighter& a = w.f[s.owner];
+        Fighter ghost = a;
+        ghost.pos = c.point - flat(dir) * 1.0f;
+        ghost.yaw = yawOf(flat(dir));
+        ghost.lenActive = m.active;
+        ghost.lenRecovery = m.recovery;
+        Verdict verdict = judge(ghost, v, m);
+        const Fighter keep = a;
+        switch (verdict) {
+            case Verdict::Hit:
+                applyHit(s.owner, ghost, m, s.move, c, 0);
+                break;
+            case Verdict::Blocked:
+                applyBlock(s.owner, ghost, m, s.move, c, 0);
+                break;
+            case Verdict::Parried:
+            case Verdict::Countered: {
+                Fighter& p = w.f[1 - s.owner];
+                enter(p, verdict == Verdict::Parried ? State::Idle : State::Recovery);
+                p.riposte = ticks(r.riposteWindow);
+                p.sinceBlockTap = 1000;
+                gainFury(p, r.furyParry);
+                w.hitStop = std::max(w.hitStop, ticks(r.hitStopLight));
+                emit(EventType::Parry, 1 - s.owner, s.move, c.point, fromYaw(p.yaw), Zone::Torso, m.posture);
+                break;
+            }
+            case Verdict::PerfectDodge: {
+                if (s.dodged) return;
+                s.dodged = 1;
+                Fighter& p = w.f[1 - s.owner];
+                p.instinct--;
+                p.stamina = std::min(r.staminaMax, p.stamina + r.dodgeCost);
+                emit(EventType::PerfectDodge, 1 - s.owner, -1, p.pos);
+                return;
+            }
+            case Verdict::None:
+                return;
+        }
+        // Being far away, the thrower's own movement is not touched by the hit.
+        a.contact = keep.contact;
+        a.vel = keep.vel;
+        a.hover = keep.hover;
+        s.live = 0;
+    }
+
     void startParry(Fighter& f) {
         int full = gd.weapons[static_cast<int>(f.weapon)].parryWindow;
         f.parryWindow = f.sinceBlockTap < ticks(r.parrySpamTicks) ? ticks(r.parrySpamWindow) : full;
@@ -295,6 +402,10 @@ struct Sim {
             }
             startJump(f, self, 2);
             return true;
+        }
+        if (wants(f, BtnThrow)) {
+            consume(f, BtnThrow);
+            if (f.spears > 0) return startSlot(f, o, self, Slot::Throw);
         }
         bool sprinting = length(flat(f.vel)) > r.jogSpeed * 1.2f;
         if (wants(f, BtnHeavy)) {
@@ -398,7 +509,10 @@ struct Sim {
                 }
                 if (f.frame >= f.lenStartup) {
                     enter(f, State::Active);
-                    emit(EventType::Swing, self, f.move, f.pos, fromYaw(f.yaw));
+                    if (m->cls == MoveClass::Throw)
+                        launchSpear(self, o);
+                    else
+                        emit(EventType::Swing, self, f.move, f.pos, fromYaw(f.yaw));
                 }
                 break;
             }
@@ -425,6 +539,10 @@ struct Sim {
                     }
                     if (f.frame >= m->cancelFrom && tryCancel(self, o, *m)) break;
                 }
+                // A missed cut still flows into the next one, only later than a hit does.
+                if (m && !w.over && f.contact == Contact::None && f.frame >= f.lenRecovery * r.whiffCancel &&
+                    tryCancel(self, o, *m))
+                    break;
                 if (f.frame >= f.lenRecovery && aloft(f)) {
                     enter(f, State::Jump);
                     f.jumps = std::max(f.jumps, 1);
@@ -560,15 +678,15 @@ struct Sim {
             return high == air && std::find(m.cancelTo.begin(), m.cancelTo.end(), s) != m.cancelTo.end();
         };
         if (wants(f, BtnHeavy)) {
-            bool ahead = intentFor(f, o, BtnHeavy) == Intent::Forward;
-            for (Slot s : {ahead ? Slot::FH : Slot::Launch, Slot::Launch, Slot::NH, Slot::JH})
+            // Inside a string the launcher comes first, whichever way the stick is held.
+            for (Slot s : {Slot::Launch, Slot::FH, Slot::NH, Slot::JH})
                 if (allows(s)) {
                     consume(f, BtnHeavy);
                     return startSlot(f, o, self, s);
                 }
         }
         if (wants(f, BtnLight)) {
-            for (Slot s : {Slot::L2, Slot::L3, Slot::L4, Slot::JL2, Slot::JL3})
+            for (Slot s : {Slot::L1, Slot::L2, Slot::L3, Slot::L4, Slot::JL2, Slot::JL3})
                 if (allows(s)) {
                     consume(f, BtnLight);
                     return startSlot(f, o, self, s);
@@ -593,8 +711,24 @@ struct Sim {
                     v.push = dir * 8.0f;
                     a.performer = 0;
                     emit(EventType::GrabBreak, 1 - i, -1, v.pos);
+                } else if (a.frame < ticks(r.grabThrow)) {
+                    // Pulled in, hoisted over the head, then held for a moment.
+                    float lift = clamp01((a.frame - r.grabBreak) / (r.grabThrow * 0.72f - r.grabBreak));
+                    lift = lift * lift * (3 - 2 * lift);
+                    Vec3 want = a.pos + dir * lerp(0.72f, 0.12f, lift) + Vec3{0, 1.05f * lift, 0};
+                    v.pos += (want - v.pos) * 0.45f;
+                    v.vel = v.push = {};
+                    v.yaw = yawOf(dir * -1.0f);
+                    Vec3 stick{a.stickX, 0, a.stickZ};
+                    if (a.frame > ticks(r.grabBreak) && length(stick) > 0.3f)
+                        a.yaw = turnToward(a.yaw, yawOf(stick), 540 * kDeg * kDt);
                 } else if (a.frame == ticks(r.grabThrow)) {
                     const Move& m = *moveOf(a);
+                    Vec3 stick{a.stickX, 0, a.stickZ};
+                    if (length(stick) > 0.3f) {
+                        dir = normalized(stick);
+                        a.yaw = yawOf(dir);
+                    }
                     v.combo++;
                     float dmg = m.damage * r.scale2;
                     v.hp -= dmg;
@@ -605,9 +739,11 @@ struct Sim {
                     if (v.hp <= 0)
                         kill(v, 1 - i);
                     else
-                        enter(v, State::Knockdown);
-                    v.push = dir * (m.pushHit * kPushRate);
-                    w.hitStop = std::max(w.hitStop, ticks(r.hitStopHeavy));
+                        enter(v, State::Launched);
+                    v.jumps = v.airDash = 0;
+                    v.yaw = yawOf(dir * -1.0f);
+                    v.vel = dir * r.hurlSpeed + Vec3{0, r.hurlRise, 0};
+                    w.hitStop = std::max(w.hitStop, ticks(r.hitStopLight));
                 } else if (a.frame >= ticks(r.grabEnd)) {
                     a.performer = 0;
                     enter(a, State::Idle);
@@ -790,13 +926,14 @@ struct Sim {
             if (f.state == State::Launched || f.hover > 0) g = r.launchGravity;
             f.vel.y -= g * kDt;
             if (f.pos.y <= floor && f.vel.y <= 0) {
-                bool slammed = f.state == State::Knockdown && f.vel.y < -r.slamSpeed * 0.6f;
+                bool hurled = f.state == State::Launched && length(flat(f.vel)) > r.hurlSpeed * 0.7f;
+                bool slammed = hurled || (f.state == State::Knockdown && f.vel.y < -r.slamSpeed * 0.6f);
                 f.pos.y = floor;
                 f.vel.y = 0;
                 f.hover = 0;
                 if (slammed) {
                     w.hitStop = std::max(w.hitStop, ticks(r.hitStopLight));
-                    emit(EventType::Slam, self, -1, f.pos);
+                    emit(EventType::Slam, self, -1, f.pos, {}, Zone::Torso, hurled ? 1.0f : 0.0f);
                 }
                 if (f.state == State::Launched) enter(f, State::Knockdown);
                 emit(EventType::Land, self, -1, f.pos);
@@ -810,7 +947,8 @@ struct Sim {
         Fighter &a = w.f[0], &b = w.f[1];
         auto solid = [](const Fighter& f) {
             // A dash slips past the other fighter.
-            return f.state != State::Dead && f.state != State::Knockdown && f.state != State::Dodge;
+            return f.state != State::Dead && f.state != State::Knockdown && f.state != State::Dodge &&
+                   f.state != State::Grab && f.state != State::Grabbed;
         };
         float limit = r.arenaRadius - r.bodyRadius;
         // A second pass lets a fighter pinned to the wall push the other one back.
@@ -873,7 +1011,8 @@ struct Sim {
                      (o.dodgeDist * static_cast<float>(o.frame) / ticks(r.dodgeStartup + r.dodgeInvuln));
         Candidate c;
         const Move* m = moveOf(f);
-        if (f.state != State::Active || f.contact != Contact::None || !m || m->cls == MoveClass::Counter)
+        if (f.state != State::Active || f.contact != Contact::None || !m || m->cls == MoveClass::Counter ||
+            m->cls == MoveClass::Throw)
             return c;
         if (m->cls == MoveClass::Grab) {
             Vec3 to = flat(o.pos - f.pos);
@@ -1208,6 +1347,10 @@ struct Sim {
             f.instinctTimer = 0;
             f.instinct++;
         }
+        if (f.spears < ticks(r.spearMax) && ++f.spearTimer >= ticks(r.spearTicks)) {
+            f.spearTimer = 0;
+            f.spears++;
+        }
         if (f.berserk > 0 && --f.berserk == 0) {
             f.exhaust = ticks(r.exhaustTicks);
             emit(EventType::Exhausted, self);
@@ -1236,6 +1379,7 @@ struct Sim {
         separateAndBound();
         Candidate cand[2] = {sweep(0), sweep(1)};
         resolve(cand);
+        updateShots();
         for (int i = 0; i < 2; ++i) updateResources(i);
         bool dead[2] = {w.f[0].state == State::Dead, w.f[1].state == State::Dead};
         if (!w.over && (dead[0] || dead[1])) {
@@ -1320,6 +1464,7 @@ World makeDuel(const GameData& gd, int warriorA, int warriorB, float distance) {
         f.shield = gd.weapons[static_cast<int>(f.weapon)].shield ? gd.rules.shieldMax : 0;
         f.instinct = static_cast<int>(gd.rules.instinctMax);
         f.sinceBlockTap = 1000;
+        f.spears = static_cast<int>(gd.rules.spearMax);
         for (int& a : f.bufAge) a = 1000;
     }
     return w;

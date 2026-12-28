@@ -21,10 +21,13 @@ veterano,Veterano,Veteran
 lendario,Lendário,Legendary
 eirik,Eirik,Eirik
 torvald,Torvald,Torvald
+kari,Kári,Kári
 eirik_title,Huscarl de espada e escudo,Huscarl with sword and shield
 torvald_title,Machado dinamarquês,Dane axe
+kari_title,Lanceiro da maré,Spearman of the tide
 eirik_text,Paciente. Defende com o escudo e responde no momento certo. Golpes rápidos e alcance curto.,Patient. Guards behind the shield and answers at the right moment. Fast blows with short reach.
 torvald_text,Lento e brutal. Alcance longo e golpes que quebram a guarda. Cada erro custa caro.,Slow and brutal. Long reach and blows that break the guard. Every mistake is costly.
+kari_text,O mais ágil dos três. Lança longa e pés leves. Mantém a distância e fura no momento certo.,The nimblest of the three. Long spear and light feet. Keeps his distance and strikes through the gap.
 PAUSE,Pausa,Paused
 RESUME,Continuar,Resume
 RESTART,Recomeçar,Restart
@@ -89,6 +92,7 @@ A_JUMP,Saltar,Jump
 A_CHARGE,Investida,Charge
 A_KICK,Chute,Kick
 A_GRAB,Agarrar,Grab
+A_THROW,Arremessar lança,Throw a spear
 A_EXEC,Executar ou fúria,Execute or rage
 A_BREATH,Recuperar fôlego,Catch breath
 A_SPRINT,Correr,Sprint
@@ -101,6 +105,7 @@ T_JUMP,PULO,JUMP
 T_CHARGE,INVESTIDA,CHARGE
 T_KICK,CHUTE,KICK
 T_GRAB,AGARRAR,GRAB
+T_THROW,LANÇA,SPEAR
 T_EXEC,FÚRIA,RAGE
 T_BREATH,FÔLEGO,BREATH
 ML_CHAIN,Sequência leve,Light chain
@@ -120,6 +125,8 @@ ML_JUMP,Saltando + golpe,Jumping + attack
 ML_RIPOSTE,Leve após defesa perfeita,Light after a parry
 ML_KICK,Chute (quebra a guarda),Kick (opens the guard)
 ML_GRAB,Agarrão (vence o bloqueio),Grab (beats a block)
+ML_HURL,Agarrou: escolha para onde jogar,After a grab: choose where to throw
+ML_THROW,Lança de longe (três; uma volta a cada 4 s),Spear from afar (three; one back every 4 s)
 ML_FEINT,Esquivar no começo de um golpe pesado cancela o golpe (finta),Dodging early in a heavy attack cancels it (feint)
 TIP_1,Pule de novo no ar para o pulo duplo. Dois toques rápidos no pulo avançam.,Jump again in the air for a double jump. Two quick taps dash.
 TIP_2,Toque em defender no instante do golpe para abrir a guarda do inimigo.,Tap guard at the moment of impact to open the enemy's guard.
