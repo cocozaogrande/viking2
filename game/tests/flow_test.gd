@@ -93,6 +93,15 @@ func _menus() -> void:
 	check(game.menus.current() == "title", "starts on the title")
 	await press(KEY_ENTER)
 	check(game.menus.current() == "main", "any key opens the main menu")
+	for y in range(40, 700, 30):
+		game.menus.close()
+		game.menus.open("title")
+		await frames(2)
+		finger(Vector2(640, y), 0, true)
+		await frames(2)
+		finger(Vector2(640, y), 0, false)
+		await frames(2)
+		check(game.menus.current() == "main", "a touch at height %d opens the main menu" % y)
 	for screen in ["select", "moves", "options", "credits"]:
 		game.menus.open(screen)
 		await frames(4)

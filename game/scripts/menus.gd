@@ -168,6 +168,7 @@ func _label(s: String, size_: int, color := Look.BONE, font: Font = null, align 
 func _gap(h: float) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size.y = h
+	c.mouse_filter = MOUSE_FILTER_IGNORE  # an empty gap must not swallow a touch
 	return c
 
 

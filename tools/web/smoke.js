@@ -43,7 +43,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     };
     await tap(422, 200);
     await page.screenshot({ path: `${out}/2_menu.png` });
-    await tap(77, 135);
+    await tap(77, 135, 4000);
     await page.screenshot({ path: `${out}/3_select.png` });
     await tap(260, 180);
   } else {
