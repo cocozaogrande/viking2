@@ -26,7 +26,7 @@ else()
     target_link_options(skjald_core PUBLIC -fsanitize=address,undefined)
   endif()
 endif()
-target_compile_definitions(skjald_core PUBLIC SKJ_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
+target_compile_definitions(skjald_core PUBLIC SKJ_DATA_DIR="${CMAKE_SOURCE_DIR}/game/data")
 
 add_executable(skjald_tests tests/main.cpp tests/test_data.cpp tests/test_combat.cpp
   tests/test_determinism.cpp tests/test_camera.cpp tests/test_ai.cpp)

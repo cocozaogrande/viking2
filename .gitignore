@@ -2,3 +2,10 @@
 /out/
 *.mp4
 *.ppm
+/game/bin/
+/game/.godot/
+/extension/obj/
+*.os
+*.o
+.sconsign.dblite
+__pycache__/
