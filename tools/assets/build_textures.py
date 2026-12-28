@@ -230,14 +230,16 @@ def ground(n=1024):
     save("grass_n", normal(h, 3))
     stones = np.zeros((n, n))
     u, v = coords(n)
-    for x, y, r in np.column_stack([rng.random((130, 2)), rng.uniform(0.003, 0.014, 130)]):
+    for x, y, r in np.column_stack([rng.random((420, 2)), rng.uniform(0.0015, 0.007, 420) * rng.choice([1, 1, 1, 1.7], 420)]):
         dx, dy = u - x, v - y
         dx -= np.round(dx); dy -= np.round(dy)
         stones = np.maximum(stones, np.clip(1 - (dx ** 2 + (dy * 1.3) ** 2) / r ** 2, 0, 1) ** 0.5)
     prints = np.clip(noise(n, 1.8, 5, 40) * 1.3 - 0.2, 0, 1)
     h = prints * 0.6 + fine * 0.18 + stones * 0.5
     m = mix([0.115, 0.082, 0.055], [0.30, 0.225, 0.155], np.clip(prints * 0.75 + fine * 0.3, 0, 1))
-    m = mix(m, mix([0.26, 0.26, 0.26], [0.44, 0.42, 0.40], fine), step(stones, 0.1, 0.4))
+    m = mix(m, mix([0.15, 0.135, 0.12], [0.33, 0.30, 0.26], fine), step(stones, 0.1, 0.4))
+    straw = noise(n, 0.5, 40, stretch=(1, 7)) * 0.5 + noise(n, 0.5, 40, stretch=(7, 1)) * 0.5
+    m = mix(m, [0.40, 0.32, 0.19], step(straw, 0.66, 0.8) * step(big, 0.35, 0.7) * 0.6)
     save("mud_a", m)
     save("mud_n", normal(h, 5))
     save("splat", np.stack([noise(512, 2.0, 2), noise(512, 1.5, 4), noise(512, 1.2, 10)], -1))
@@ -250,33 +252,99 @@ def ground(n=1024):
     save("rock_n", normal(h, 6))
 
 
+def stone(n=1024):
+    """Grey gneiss: split blocks, veins and lichen."""
+    u, v = coords(n)
+    warp = (noise(n, 2.2, 2) - 0.5) * 0.10
+    warp2 = (noise(n, 2.2, 2) - 0.5) * 0.10
+    crack, facet = np.ones((n, n)), np.zeros((n, n))
+    for count, weight, width in ((16, 1.0, 0.020), (70, 0.55, 0.010)):
+        near, second, level = np.full((n, n), 9.0), np.full((n, n), 9.0), np.zeros((n, n))
+        for x, y, lift in rng.random((count, 3)):
+            dx, dy = u + warp - x, v + warp2 - y
+            dx -= np.round(dx); dy -= np.round(dy)
+            d = np.hypot(dx * 0.75, dy * 1.3)
+            first = d < near
+            second = np.where(first, near, np.minimum(second, d))
+            level, near = np.where(first, lift, level), np.where(first, d, near)
+        crack = np.minimum(crack, 1 - weight * (1 - step(second - near, 0, width)))
+        facet += level * weight
+    fine, mid, big = noise(n, 0.8, 24), noise(n, 1.4, 6), noise(n, 2.2, 2)
+    h = facet * 0.30 + crack * 0.35 + mid * 0.25 + fine * 0.14
+    c = mix([0.20, 0.205, 0.215], [0.47, 0.47, 0.465], np.clip(fine * 0.45 + mid * 0.35 + facet * 0.18, 0, 1))
+    c = mix(c, [0.36, 0.30, 0.24], step(big, 0.6, 0.85) * 0.5)
+    c = mix(c, [0.58, 0.58, 0.50], step(noise(n, 1.1, 14), 0.74, 0.8) * step(mid, 0.4, 0.6) * 0.6)
+    save("stone_a", c * (0.35 + 0.65 * crack)[..., None])
+    save("stone_n", normal(h, 7))
+
+
+def needles(d, a, b, size, width, dark, light, density=1.0):
+    """A twig from a to b with needles on both sides."""
+    a, b = np.array(a, float), np.array(b, float)
+    ln = np.linalg.norm(b - a)
+    ang = np.arctan2(*(b - a)[::-1])
+    for f in np.linspace(0, 1, max(3, int(ln / 3 * density))):
+        p = a + (b - a) * f
+        for q in (-1, 1):
+            t = ang + q * rng.uniform(0.45, 1.0)
+            l = size * rng.uniform(0.6, 1.2) * (1 - 0.45 * f)
+            c = np.array(dark) + (np.array(light) - np.array(dark)) * rng.random() ** 1.5
+            d.line([tuple(p), (p[0] + l * np.cos(t), p[1] + l * np.sin(t))], fill=(*c.astype(int).tolist(), 255), width=width)
+
+
 def foliage(n=512):
-    img = Image.new("RGBA", (n, n), (26, 38, 22, 0))
+    dark, light = (17, 29, 18), (66, 84, 44)
+    # One bough seen from above: stem at the left edge, tip at the right.
+    img = Image.new("RGBA", (n, n // 2), (32, 46, 27, 0))
     d = ImageDraw.Draw(img)
-    d.line([(n / 2, n), (n / 2, 20)], fill=(58, 42, 30, 255), width=9)
-    for k in range(17):
-        t = k / 17
-        y = n * (0.97 - 0.9 * t)
-        ln = n * 0.47 * (1 - t) ** 0.75 + 14
+    mid = n / 4
+    for k in range(30):
+        f = 0.04 + 0.92 * k / 30
+        ln = n * 0.27 * (1 - f) ** 0.62 * (0.35 + 0.65 * min(1, f * 5)) * rng.uniform(0.75, 1.15)
         for s in (-1, 1):
-            end = (n / 2 + s * ln, y + ln * 0.30)
-            d.line([(n / 2, y), end], fill=(52, 40, 28, 255), width=4)
-            for j in range(int(ln / 4)):
-                f = j * 4 / ln
-                bx, by = n / 2 + s * ln * f, y + ln * 0.30 * f
-                nl = 27 * (1 - 0.5 * f) * rng.uniform(0.7, 1.15)
-                for q in (-1, 1):
-                    ang = np.arctan2(0.30, s) + q * rng.uniform(0.6, 1.1)
-                    b = rng.uniform(0.6, 1.25)
-                    d.line([(bx, by), (bx + nl * np.cos(ang), by + nl * np.sin(ang))], fill=(int(40 * b), int(62 * b), int(36 * b), 255), width=3)
-    img.save(f"{OUT}/pine.png", optimize=True)
-    img = Image.new("RGBA", (256, 256), (70, 74, 34, 0))
+            a = (n * f, mid)
+            b = (n * f + ln * 0.75, mid + s * ln * 0.82)
+            d.line([a, b], fill=(46, 36, 25, 255), width=3)
+            needles(d, a, b, 17, 2, dark, light)
+    needles(d, (0, mid), (n * 0.99, mid), 20, 2, dark, light)
+    d.line([(0, mid), (n * 0.94, mid)], fill=(50, 38, 26, 255), width=5)
+    img.save(f"{OUT}/bough.png", optimize=True)
+    # A whole spruce from the side, for the distance.
+    img = Image.new("RGBA", (n, n * 2), (30, 43, 27, 0))
     d = ImageDraw.Draw(img)
-    for _ in range(46):
-        x, lean, ht, b = rng.uniform(50, 206), rng.uniform(-60, 60), rng.uniform(90, 245), rng.uniform(0.7, 1.35)
-        pts = [(x + lean * t * t, 256 - ht * t) for t in np.linspace(0, 1, 10)]
-        for i in range(9):
-            d.line([pts[i], pts[i + 1]], fill=(int(92 * b), int(92 * b), int(42 * b), 255), width=max(1, int(6 * (1 - i / 10))))
+    d.polygon([(n / 2 - 11, 2 * n), (n / 2 + 11, 2 * n), (n / 2, 20)], fill=(46, 35, 26, 255))
+    y = 2 * n * 0.965
+    while y > 26:
+        t = 1 - y / (2 * n)
+        reach = n * 0.46 * (1 - t) ** 0.82 + 6
+        for s in rng.permutation([-1, 1, -0.55, 0.5, 0.15]):
+            ln = reach * abs(s) * rng.uniform(0.62, 1.1)
+            sag = 0.34 - 0.45 * t
+            x = n / 2
+            tip = (x + np.sign(s) * ln, y + ln * sag + 6)
+            shade = 0.55 + 0.45 * rng.random()
+            needles(d, (x, y), tip, 21 * (1 - 0.55 * t), 3, np.array(dark) * shade, np.array(light) * shade, 0.8)
+            for f in np.linspace(0.3, 0.95, 5):  # hanging twigs
+                px, py = x + (tip[0] - x) * f, y + (tip[1] - y) * f
+                needles(d, (px, py), (px + np.sign(s) * 5, py + 26 * (1 - 0.6 * t)), 9, 2, np.array(dark) * shade, np.array(light) * shade, 0.6)
+        y -= 10 + 9 * (1 - t) * rng.uniform(0.7, 1.3)
+    img.resize((n // 2, n), Image.LANCZOS).save(f"{OUT}/pine.png", optimize=True)
+    # A wide clump of grass with dry blades and seed heads.
+    img = Image.new("RGBA", (n, n // 2), (84, 84, 44, 0))
+    d = ImageDraw.Draw(img)
+    for i in range(170):
+        x, dry = rng.uniform(26, n - 26), rng.random() < 0.38
+        edge = min(1, min(x, n - x) / 110)
+        lean, ht = rng.normal(0, 38), rng.uniform(0.3, 0.98) * n / 2 * (0.5 + 0.5 * edge)
+        c = np.array((150, 126, 70) if dry else (78, 88, 38)) * rng.uniform(0.6, 1.3)
+        pts = [(x + lean * t ** 2.2, n / 2 - ht * t + 0.0 * t) for t in np.linspace(0, 1, 9)]
+        for k in range(8):
+            f = np.clip(c * (0.45 + 0.65 * k / 8), 0, 255).astype(int).tolist()
+            d.line([pts[k], pts[k + 1]], fill=(*f, 255), width=max(1, int(6 * (1 - k / 9))))
+        if dry and ht > 130:
+            px, py = pts[-1]
+            for k in range(6):
+                d.ellipse([px - 3, py + k * 5 - 3, px + 3, py + k * 5 + 4], fill=(*np.clip(c * 1.1, 0, 255).astype(int).tolist(), 255))
     img.save(f"{OUT}/tuft.png", optimize=True)
 
 
@@ -302,7 +370,7 @@ def sprites(n=256):
     save("skin_n", normal(noise(512, 0.6, 40) * 0.6 + noise(512, 1.6, 8) * 0.4, 0.9))
 
 
-mail(); wool(); leather(); wood(); metal(); eye(); strands(); ground(); foliage(); sprites()
+mail(); wool(); leather(); wood(); metal(); eye(); strands(); ground(); foliage(); sprites(); stone()
 shield("shield_eirik", (0.62, 0.50, 0.24), (0.11, 0.20, 0.33), (0.86, 0.80, 0.66), "swirl")
 shield("shield_torvald", (0.10, 0.09, 0.09), (0.46, 0.09, 0.07), (0.80, 0.72, 0.56), "quarter")
 print(len(os.listdir(OUT)), "textures")

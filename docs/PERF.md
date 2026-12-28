@@ -25,3 +25,10 @@ What changed: shell fur and mail replaced by opaque hair locks and cloth; the cr
 fewer trees, none casting shadows; medium quality uses one shadow split, no MSAA and 0.8 scale. When the frame rate stays low the game
 now also drops glow, half the grass and half the torches, not only resolution. The effect of each item was not measured separately.
 Not measured: real frame rate on any GPU or phone.
+
+## Third pass: scenery
+
+`game/scenes/bookmarks.tscn` photographs six fixed places and prints the cost. Medium quality, software renderer, mean of the six:
+primitives went from about 280,000-347,000 to 306,000-380,000 and time per frame from 143-178 ms to 164-212 ms, so the new scenery costs
+roughly 15 to 20 percent more. High quality has 372,000-551,000 primitives and 174-349 draws. Real frame rates are still not measured.
+Low frame rates also hide the haze banks now.

@@ -20,3 +20,12 @@
 - A dash is 4.2 m in 14 ticks and passes through the opponent. Hits are tested against the place it left, which keeps the perfect dodge.
 - Four rocks inside the ring can be climbed (kPlatforms in sim.h, ROCKS in arena.gd: keep them equal).
 - The warriors wear tunics, cloaks and visible hair. No helmets or mail. The armour columns in warriors.csv still drive damage.
+
+## Scenery pass
+
+- The land is an eroded height map baked by `tools/assets/build_landscape.py`; its normal map carries relief finer than the mesh.
+- Near spruces are built from bough cards, trees beyond 60 m are two crossed pictures. Grass, trees and gusts share one wind.
+- Clouds stand still: a moving sky would make the engine redraw the sky light every frame.
+- The Compatibility renderer (WebGL2) has no volumetric fog, SDFGI or TAA. Haze banks, a baked open-sky map and a screen-space ray
+  pass (high quality and up) stand in for them.
+- Missing: footprints, contact shadows, light from the flames on the haze, trees that cast shadows.

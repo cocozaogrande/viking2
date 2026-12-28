@@ -676,6 +676,10 @@ func _feedback(dt: float) -> void:
 	var m: ShaderMaterial = _screen.material
 	m.set_shader_parameter("speed", _speed if Settings.values.blur else 0.0)
 	m.set_shader_parameter("wounded", hurt)
+	var glare := Arena.SUN.normalized().dot(-camera.global_basis.z)
+	m.set_shader_parameter("rays", smoothstep(0.35, 0.8, glare) if Settings.values.quality > 1 and _auto_step == 0 else 0.0)
+	if glare > 0.3:
+		m.set_shader_parameter("sun_at", camera.unproject_position(camera.global_position + Arena.SUN * 100.0) / get_viewport().get_visible_rect().size)
 	m.set_shader_parameter("flash", _flash)
 	_screen.visible = Settings.values.quality > 0 or hurt > 0.0 or _flash.a > 0.0
 	if phase == Phase.FIGHT:

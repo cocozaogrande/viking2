@@ -13,3 +13,5 @@ broken shield / posture / death on the wrong fighter, script error on a double k
 after a round, wrong text for the feint.
 Open: settings files with out-of-range numbers are accepted; two-button gamepad chords need both presses in the same frame; FOV option at
 -10 breaks framing; the camera avoids the rocks but does not know them when it plans a shot; worst single planted-foot slip 11 cm.
+
+- Open: the flow test of the scenery pass reported one planted foot drifting 83 cm (p95 0.0 cm, earlier worst 11 cm). Not investigated.
