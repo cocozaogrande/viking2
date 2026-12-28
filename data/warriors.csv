@@ -1,0 +1,4 @@
+# AI style columns are 0..1.
+id,weapon,body,head,speed_mul,aggression,patience,defense,spacing,grab_rate,charge_rate
+eirik,sword_shield,mail,helmet,1.0,0.55,0.55,0.5,0.5,0.35,0.4
+torvald,dane_axe,mail,helmet,0.94,0.55,0.55,0.45,0.7,0.35,0.3

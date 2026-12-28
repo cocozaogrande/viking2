@@ -1,0 +1,35 @@
+# Source: MASTER SPEC Appendix H. Rows the spec does not define (SS_JH, DA_RL, DA_RH, DA_JL, DA_JH, DA_RIPOSTE, ANY_RISE damage) are ours.
+# hitstun = active + recovery + adv_hit for flinch moves; the loader rejects a mismatch.
+id,weapon,slot,class,type,reaction,startup,active,recovery,damage,posture,stamina,hitstun,blockstun,adv_hit,adv_block,tip_adv,reach,min_reach,lunge,push_hit,push_block,cancel_from,cancel_to,armor_from,armor_to,shield_damage,chip,yaw0,yaw1,pitch0,pitch1,ext0,ext1,pivot,hit_stop,shake
+SS_L1,sword_shield,L1,light,cut,flinch,12,4,18,10,12,8,26,20,4,-2,0,1.5,0,0.3,0.5,0.6,4,L2 FH NH,0,0,2,0,75,-60,28,-8,1,1,1.25,4,0.15
+SS_L2,sword_shield,L2,light,cut,flinch,11,4,19,10,12,8,27,20,4,-3,0,1.5,0,0.3,0.5,0.6,4,L3 NH FH,0,0,2,0,-75,60,4,0,1,1,1.25,4,0.15
+SS_L3,sword_shield,L3,light,pierce,knockback,15,4,24,14,16,10,36,24,0,-4,0,1.55,0,0.6,1.6,0.9,0,,0,0,2,0,0,0,4,0,0.5,1,1.2,4,0.15
+SS_FL,sword_shield,FL,light,pierce,flinch,16,4,22,12,14,10,29,22,3,-4,0,1.6,0,0.9,0.5,0.6,0,,0,0,2,0,0,0,4,0,0.5,1,1.2,4,0.15
+SS_BL,sword_shield,BL,light,cut,flinch,13,3,20,8,8,8,25,21,2,-2,0,1.5,0,-0.7,0.5,0.6,0,,0,0,2,0,40,-40,0,-4,1,1,1.25,4,0.15
+SS_SL,sword_shield,SL,light,cut,flinch,14,5,20,11,13,9,29,22,4,-3,0,1.5,0,0.3,0.5,0.6,5,L2,0,0,2,0,100,-30,0,0,1,1,1.1,4,0.15
+SS_NH,sword_shield,NH,heavy,cut,flinch,26,5,28,22,28,18,45,29,12,-4,0,1.5,0,0.5,0.8,0.9,0,,0,0,6,0,6,-6,80,-25,1,1,1.45,8,0.45
+SS_HH,sword_shield,HH,heavy,cut,knockdown,44,5,30,32,45,26,0,37,0,2,0,1.6,0,0.8,1.8,1.4,0,,0,0,15,0.25,90,-70,40,-15,1,1,1.35,8,0.45
+SS_FH,sword_shield,FH,heavy,blunt,stagger,24,6,30,18,35,22,48,32,0,-4,0,1.4,0,1.2,1,1,0,,0,0,6,0,30,-40,0,0,0.6,1,1.25,8,0.45
+SS_BH,sword_shield,BH,counter,cut,knockdown,8,20,22,24,30,16,0,0,0,0,0,1.5,0,0,1.4,0,0,,0,0,2,0,0,0,0,0,1,1,1.2,4,0.15
+SS_RL,sword_shield,RL,light,cut,flinch,14,6,26,14,16,12,37,28,5,-4,0,1.5,0,1.2,0.5,0.6,0,,0,0,2,0,80,-70,10,-5,1,1,1.25,4,0.15
+SS_RH,sword_shield,RH,heavy,blunt,knockdown,20,8,34,16,36,24,0,38,0,-4,0,1.1,0,1.6,1.8,1.2,0,,0,0,6,0,0,0,10,-5,0.5,1,1.3,8,0.45
+SS_JL,sword_shield,JL,light,cut,flinch,10,6,18,12,14,10,30,22,6,-2,0,1.5,0,0.4,0.5,0.6,0,,0,0,2,0,4,-4,60,-60,1,1,1.4,4,0.15
+SS_JH,sword_shield,JH,heavy,cut,knockdown,14,6,26,18,24,16,0,28,0,-4,0,1.5,0,0.5,1.2,1,0,,0,0,6,0,6,-6,75,-60,1,1,1.4,8,0.45
+SS_RIPOSTE,sword_shield,RIPOSTE,riposte,pierce,knockdown,8,4,22,24,0,0,0,26,0,0,0,1.6,0,0.6,1.2,0,0,,0,0,6,0,0,0,4,0,0.5,1,1.2,8,0.45
+DA_L1,dane_axe,L1,light,blunt,flinch,22,6,28,20,30,12,40,30,6,-4,0,1.9,0.6,0.3,0.5,0.6,5,L2 FH NH,0,0,2,0,40,-35,-25,20,1,1,1.1,4,0.15
+DA_L2,dane_axe,L2,light,cut,knockback,24,7,30,25,32,13,45,33,0,-4,0,2,0.9,0.3,1.6,0.9,0,,0,0,2,0,-105,100,4,0,1,1,1.2,4,0.15
+DA_FL,dane_axe,FL,light,pierce,knockback,18,4,24,14,18,9,36,26,0,-2,4,2,0,0.6,1,0.6,0,,0,0,2,0,0,0,4,0,0.5,1,1.2,4,0.15
+DA_BL,dane_axe,BL,light,blunt,knockback,14,4,20,6,22,10,32,24,0,0,0,1.1,0,0.2,2,2,0,,0,0,2,0,0,0,0,0,0.5,1,1.2,4,0.15
+DA_SL,dane_axe,SL,light,cut,knockback,26,10,32,22,28,15,50,38,0,-4,0,2,0.9,0.3,1.2,0.9,0,,0,0,2,0,120,-120,0,0,1,1,1.15,4,0.15
+DA_NH,dane_axe,NH,heavy,cut,knockdown,36,6,38,38,55,24,0,46,0,2,0,2,0.9,0.5,1.2,1.2,0,,8,36,25,0.15,6,-6,85,-30,1,1,1.45,8,0.45
+DA_HH,dane_axe,HH,heavy,cut,knockdown,54,12,44,44,65,34,0,56,0,0,0,2.1,0.9,0.6,2,1.6,0,,8,54,35,0.25,180,-180,6,-4,1,1,1.2,8,0.45
+DA_FH,dane_axe,FH,heavy,cut,knockdown,32,7,36,30,45,24,0,39,0,-4,0,2,0.9,1.2,1.6,1.2,0,,10,32,15,0,85,-70,45,-18,1,1,1.35,8,0.45
+DA_BH,dane_axe,BH,heavy,cut,knockback,30,6,34,22,30,20,48,36,0,-4,0,2,0.9,0.3,0.8,0.8,0,,10,30,6,0,90,-80,0,0,1,1,0.45,8,0.45
+DA_RL,dane_axe,RL,light,cut,knockback,20,6,32,22,28,15,46,34,0,-4,0,2,0.9,1.2,1.4,1,0,,0,0,2,0,90,-80,10,-5,1,1,1.25,4,0.15
+DA_RH,dane_axe,RH,heavy,cut,knockdown,28,7,38,32,46,25,0,41,0,-4,0,2,0.9,1.6,1.6,1.2,0,,10,28,15,0,8,-8,80,-30,1,1,1.45,8,0.45
+DA_JL,dane_axe,JL,light,cut,flinch,16,6,26,20,28,14,37,29,5,-3,0,1.9,0.7,0.4,0.5,0.6,0,,0,0,2,0,6,-6,70,-60,1,1,1.4,4,0.15
+DA_JH,dane_axe,JH,heavy,cut,knockdown,20,6,34,28,40,20,0,36,0,-4,0,2,0.7,0.5,1.4,1.2,0,,0,0,6,0,6,-6,80,-60,1,1,1.4,8,0.45
+DA_RIPOSTE,dane_axe,RIPOSTE,riposte,blunt,knockdown,10,4,24,22,0,0,0,28,0,0,0,1.5,0,0.7,1.4,0,0,,0,0,6,0,0,0,10,20,0.5,1,1.2,8,0.45
+ANY_KICK,any,KICK,kick,blunt,knockback,15,4,22,7,20,10,34,22,0,-4,0,1.1,0,0.3,1,0.5,0,,0,0,2,0,0,0,-10,0,0.5,1,0.95,4,0.15
+ANY_GRAB,any,GRAB,grab,blunt,knockdown,14,3,30,14,20,12,0,0,0,0,0,1,0,0.3,1.4,0,0,,0,0,2,0,0,0,0,0,1,1,1.2,4,0.15
+ANY_RISE,any,RISE,light,blunt,knockback,18,4,24,8,14,8,36,24,0,-4,0,1.3,0,0.3,1.2,0.8,0,,0,0,2,0,60,-60,-20,10,1,1,0.8,4,0.15

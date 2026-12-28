@@ -1,0 +1,408 @@
+#include <cstring>
+
+#include "test.h"
+using namespace skj;
+
+static const Move& moveBy(const char* id, WeaponId w = WeaponId::SwordShield) {
+    for (const Move& m : data().moves)
+        if (m.id == id && (m.weapon == w || std::strncmp(id, "ANY", 3) != 0)) return m;
+    std::abort();
+}
+
+TEST(startup_active_recovery_last_as_listed) {
+    Duel d(8);
+    d.tick(BtnLight);
+    CHECK(d.w.f[0].state == State::Startup);
+    int n[3] = {1, 0, 0};
+    while (d.w.f[0].state != State::Idle) {
+        d.tick();
+        if (d.w.f[0].state == State::Startup) n[0]++;
+        if (d.w.f[0].state == State::Active) n[1]++;
+        if (d.w.f[0].state == State::Recovery) n[2]++;
+    }
+    CHECK_EQ(n[0], 12);
+    CHECK_EQ(n[1], 4);
+    CHECK_EQ(n[2], 18);
+}
+
+// Plays the move for real and compares who can act first with the declared number.
+static int measuredAdvantage(Slot slot, WeaponId weapon, bool block) {
+    int a = weapon == WeaponId::SwordShield ? 0 : 1;
+    Duel d(1.35f, a, 0);
+    if (block) {
+        d.hold[1] = BtnBlock;
+        d.run(20);
+    }
+    Vec3 fwd{0, 0, 1};
+    d.stick[0] = slot == Slot::FL   ? fwd
+                 : slot == Slot::BL ? fwd * -1
+                 : slot == Slot::SL ? Vec3{1, 0, 0}
+                                    : Vec3{};
+    d.tick(slot == Slot::NH ? BtnHeavy : BtnLight);
+    d.stick[0] = {};
+    State stunned = block ? State::Blockstun : State::Hitstun;
+    if (!d.runUntil([&] { return d.w.f[1].state == stunned; }, 80)) return 999;
+    int freeA = -1, freeV = -1;
+    for (int t = 0; t < 120 && (freeA < 0 || freeV < 0); ++t) {
+        d.tick();
+        if (freeA < 0 && canAct(d.w.f[0])) freeA = t;
+        if (freeV < 0 && canAct(d.w.f[1])) freeV = t;
+    }
+    return freeV - freeA;
+}
+
+TEST(advantage_measured_in_play_matches_the_table) {
+    struct Row {
+        const char* id;
+        Slot slot;
+        WeaponId w;
+    };
+    for (Row r :
+         {Row{"SS_L1", Slot::L1, WeaponId::SwordShield}, Row{"SS_FL", Slot::FL, WeaponId::SwordShield},
+          Row{"SS_SL", Slot::SL, WeaponId::SwordShield}, Row{"SS_NH", Slot::NH, WeaponId::SwordShield}}) {
+        const Move& m = moveBy(r.id);
+        CHECK_EQ(measuredAdvantage(r.slot, r.w, false), m.advHit);
+        CHECK_EQ(measuredAdvantage(r.slot, r.w, true), m.advBlock);
+    }
+    CHECK_EQ(measuredAdvantage(Slot::L1, WeaponId::DaneAxe, true), moveBy("DA_L1").advBlock);
+}
+
+TEST(damage_uses_zone_and_armor) {
+    Duel d(1.3f);
+    d.tick(BtnLight);
+    CHECK(d.runUntil([&] { return d.count(EventType::Hit) == 1; }));
+    const Event* hit = nullptr;
+    for (const Event& e : d.events)
+        if (e.type == EventType::Hit) hit = &e;
+    const Rules& r = data().rules;
+    bool head = hit->zone == Zone::Head;
+    float zone = head ? r.zoneHead : hit->zone == Zone::Torso ? r.zoneTorso : r.zoneLimb;
+    float expect = 10 * zone * data().armor[static_cast<int>(head ? ArmorId::Helmet : ArmorId::Mail)][0];
+    CHECK(std::fabs(d.w.f[1].hp - (100 - expect)) < 1e-3f);
+}
+
+TEST(block_only_covers_the_front) {
+    Duel front(1.3f);
+    front.hold[1] = BtnBlock;
+    front.run(20);
+    front.tick(BtnLight);
+    front.run(20);
+    CHECK_EQ(front.count(EventType::Block), 1);
+    CHECK_EQ(front.w.f[1].hp, 100.0f);
+    CHECK(front.w.f[1].posture > 0);
+
+    Duel back(1.3f);
+    back.hold[1] = BtnBlock;
+    back.run(20);
+    back.tick(BtnLight);
+    for (int i = 0; i < 20; ++i) {
+        back.w.f[1].yaw = 0;
+        back.tick();
+    }
+    CHECK_EQ(back.count(EventType::Block), 0);
+    CHECK_EQ(back.count(EventType::Hit), 1);
+}
+
+TEST(parry_staggers_and_opens_a_riposte) {
+    Duel d(1.3f);
+    d.tick(BtnLight);
+    d.run(8);
+    d.tick(0, BtnBlock);
+    CHECK(d.runUntil([&] { return d.count(EventType::Parry) == 1; }, 20));
+    CHECK(d.w.f[0].state == State::Stagger);
+    CHECK(std::fabs(d.w.f[0].posture - data().rules.parryPosture) < 1);
+    CHECK_EQ(d.w.f[1].hp, 100.0f);
+    d.tick(0, BtnLight);
+    d.run(60);
+    CHECK(d.w.f[0].hp < 100);
+}
+
+TEST(repeated_block_taps_shrink_the_parry_window) {
+    Duel d(8);
+    d.tick(BtnBlock);
+    CHECK_EQ(d.w.f[0].parryWindow, 10);
+    d.run(22);
+    d.tick(BtnBlock);
+    CHECK_EQ(d.w.f[0].parryWindow, 4);
+    d.run(40);
+    d.tick(BtnBlock);
+    CHECK_EQ(d.w.f[0].parryWindow, 10);
+}
+
+TEST(kick_and_grab_beat_block) {
+    Duel k(1.1f);
+    k.hold[1] = BtnBlock;
+    k.run(20);
+    k.tick(BtnKick);
+    k.run(24);
+    CHECK_EQ(k.count(EventType::Block), 0);
+    CHECK(k.w.f[1].state == State::Hitstun);
+
+    Duel g(1.0f);
+    g.hold[1] = BtnBlock;
+    g.run(20);
+    g.tick(BtnGrab);
+    CHECK(g.runUntil([&] { return g.count(EventType::Throw) == 1; }));
+    CHECK(g.w.f[1].hp < 100);
+}
+
+TEST(light_beats_grab_startup) {
+    Duel d(1.0f, 0, 0);
+    d.tick(BtnGrab, BtnLight);
+    d.run(40);
+    CHECK_EQ(d.count(EventType::GrabStart), 0);
+    CHECK(d.w.f[0].hp < 100);
+}
+
+TEST(grab_can_be_broken_within_ten_frames) {
+    Duel d(1.0f);
+    d.tick(BtnGrab);
+    CHECK(d.runUntil([&] { return d.w.f[1].state == State::Grabbed; }));
+    d.run(5);
+    d.tick(0, BtnGrab);
+    d.run(3);
+    CHECK_EQ(d.count(EventType::GrabBreak), 1);
+    d.run(60);
+    CHECK_EQ(d.w.f[1].hp, 100.0f);
+}
+
+TEST(perfect_dodge_spends_instinct_and_opens_punish) {
+    Duel d(1.3f);
+    d.tick(BtnLight);
+    d.run(5);
+    d.stick[1] = {1, 0, 0};
+    d.tick(0, BtnDodge);
+    d.run(20);
+    CHECK_EQ(d.count(EventType::PerfectDodge), 1);
+    CHECK_EQ(d.w.f[1].instinct, 2);
+    CHECK_EQ(d.w.f[1].hp, 100.0f);
+    CHECK_EQ(d.w.f[0].lenRecovery, 18 + 20);
+}
+
+TEST(feint_only_before_frame_14) {
+    Duel early(8);
+    early.tick(BtnHeavy);
+    early.run(9);
+    early.tick(BtnDodge);
+    CHECK_EQ(early.count(EventType::Feint), 1);
+    early.run(8);
+    CHECK(canAct(early.w.f[0]));
+    Duel late(8);
+    late.tick(BtnHeavy);
+    late.run(16);
+    late.tick(BtnDodge);
+    late.run(2);
+    CHECK_EQ(late.count(EventType::Feint), 0);
+    CHECK(late.w.f[0].state == State::Startup);
+}
+
+TEST(whiffs_never_cancel) {
+    Duel d(8);
+    d.tick(BtnLight);
+    d.run(14);
+    for (int i = 0; i < 12; ++i) d.tick(i % 2 ? BtnLight : BtnDodge);
+    CHECK(d.w.f[0].state == State::Recovery);
+    CHECK_EQ(d.w.f[0].swing, 1);
+}
+
+TEST(light_string_combos_and_scales) {
+    Duel d(1.2f);
+    for (int i = 0; i < 130; ++i) d.tick(i % 6 == 0 ? BtnLight : 0);
+    int hits = 0;
+    int top = 0;
+    for (const Event& e : d.events) hits += e.type == EventType::Hit;
+    Duel again(1.2f);
+    for (int i = 0; i < 130; ++i) {
+        again.tick(i % 6 == 0 ? BtnLight : 0);
+        top = std::max(top, again.w.f[1].combo);
+    }
+    CHECK(hits >= 3);
+    CHECK(top >= 3);
+    CHECK(top <= 5);
+}
+
+TEST(posture_break_gives_ninety_frames) {
+    Duel d(1.3f);
+    d.hold[1] = BtnBlock;
+    d.run(20);
+    d.w.f[1].posture = 95;
+    d.tick(BtnLight);
+    CHECK(d.runUntil([&] { return d.count(EventType::PostureBreak) == 1; }));
+    CHECK(d.w.f[1].state == State::Stagger);
+    CHECK_EQ(d.w.f[1].stun, 90);
+}
+
+TEST(hold_turns_heavy_into_charged_heavy) {
+    Duel d(8);
+    d.hold[0] = BtnHeavy;
+    d.run(20);
+    CHECK(data().moves[d.w.f[0].move].slot == Slot::HH);
+    CHECK_EQ(d.w.f[0].lenStartup, 44);
+}
+
+TEST(dane_axe_armor_absorbs_lights) {
+    Duel d(1.4f);
+    d.tick(0, BtnHeavy);
+    d.run(4);
+    d.tick(BtnLight);
+    d.run(45);
+    CHECK_EQ(d.count(EventType::Absorb), 1);
+    CHECK(d.w.f[1].hp < 100);
+    CHECK(d.w.f[0].hp < 100);
+}
+
+TEST(dane_axe_is_weak_point_blank) {
+    auto dealt = [](float distance) {
+        Duel d(distance, 1, 0);
+        d.stick[0] = {1, 0, 0};
+        d.tick(BtnLight);
+        d.stick[0] = {};
+        d.run(45);
+        return 100 - d.w.f[1].hp;
+    };
+    CHECK(dealt(0.7f) > 0);
+    CHECK(dealt(0.7f) < dealt(1.7f));
+}
+
+TEST(sword_counter_stance_answers_melee) {
+    Duel d(1.3f);
+    d.stick[0] = {0, 0, -1};
+    d.tick(BtnHeavy);
+    d.stick[0] = {};
+    d.tick(0, BtnLight);
+    d.run(50);
+    CHECK_EQ(d.count(EventType::Counter), 1);
+    CHECK_EQ(d.w.f[0].hp, 100.0f);
+    CHECK(d.w.f[1].hp < 100);
+}
+
+TEST(mirror_match_trades_on_the_same_tick) {
+    Duel d(1.3f, 0, 0);
+    d.tick(BtnLight, BtnLight);
+    d.run(60);
+    CHECK_EQ(d.w.f[0].hp, d.w.f[1].hp);
+    CHECK(d.w.f[0].hp < 100);
+    d.w.f[0].hp = d.w.f[1].hp = 1;
+    d.runUntil([&] { return canAct(d.w.f[0]) && canAct(d.w.f[1]); });
+    d.stick[0] = {0, 0, 1};
+    d.stick[1] = {0, 0, -1};
+    d.tick(BtnLight, BtnLight);
+    d.run(60);
+    CHECK_EQ(d.w.winner, 2);
+}
+
+TEST(stamina_empty_means_winded) {
+    Duel d(8);
+    d.w.f[0].stamina = 5;
+    d.tick(BtnLight);
+    CHECK_EQ(d.w.f[0].winded, 1);
+    d.run(60);
+    CHECK_EQ(d.w.f[0].winded, 1);
+    d.tick(BtnDodge);
+    CHECK(d.w.f[0].state != State::Dodge);
+    d.run(120);
+    CHECK_EQ(d.w.f[0].winded, 0);
+}
+
+TEST(execution_needs_fury_and_an_opening) {
+    Duel d(1.4f);
+    d.w.f[0].fury = 100;
+    d.w.f[1].hp = 20;
+    d.tick(BtnExec);
+    CHECK(d.w.f[0].state == State::Execution);
+    CHECK(d.w.f[1].state == State::Execution);
+    d.run(200);
+    CHECK_EQ(d.w.winner, 0);
+
+    Duel b(1.4f);
+    b.w.f[0].fury = 100;
+    b.tick(BtnExec);
+    CHECK(b.w.f[0].berserk > 0);
+    CHECK(b.w.f[0].state != State::Execution);
+}
+
+TEST(simultaneous_executions_cancel_out) {
+    Duel d(1.4f, 0, 0);
+    for (Fighter& f : d.w.f) f.fury = 100, f.hp = 20;
+    d.tick(BtnExec, BtnExec);
+    CHECK(d.w.f[0].state == State::Recovery && d.w.f[1].state == State::Recovery);
+    CHECK(d.w.f[0].fury < 100 && d.w.f[1].fury < 100);
+    d.run(40);
+    CHECK(canAct(d.w.f[0]) && canAct(d.w.f[1]));
+}
+
+TEST(buffer_survives_hit_stop) {
+    Duel d(1.2f);
+    d.tick(BtnLight);
+    d.runUntil([&] { return d.w.hitStop > 0; });
+    d.tick(BtnLight);
+    d.run(16);
+    CHECK_EQ(d.w.f[0].swing, 2);
+}
+
+TEST(charge_crosses_five_metres_and_blocks_out) {
+    Duel d(9);
+    float z = d.w.f[0].pos.z;
+    d.tick(BtnCharge);
+    d.run(24);
+    CHECK(std::fabs(d.w.f[0].pos.z - z - 5) < 0.35f);
+    Duel b(9);
+    b.tick(BtnCharge);
+    b.run(12);
+    b.tick(BtnBlock);
+    CHECK(b.w.f[0].state == State::Parry);
+}
+
+TEST(jump_apex_and_landing) {
+    Duel d(8);
+    d.tick(BtnJump);
+    float top = 0;
+    for (int i = 0; i < 60; ++i) {
+        d.tick();
+        top = std::max(top, d.w.f[0].pos.y);
+    }
+    CHECK(std::fabs(top - 1.1f) < 0.08f);
+    CHECK_EQ(d.w.f[0].pos.y, 0.0f);
+    CHECK(canAct(d.w.f[0]));
+}
+
+TEST(getup_options) {
+    for (int option = 0; option < 3; ++option) {
+        Duel d(1.0f);
+        d.tick(BtnGrab);
+        d.runUntil([&] { return d.w.f[1].state == State::Knockdown; });
+        if (option == 1) d.hold[1] = BtnLight;
+        if (option == 2) d.stick[1] = {1, 0, 0};
+        CHECK(d.runUntil([&] { return d.w.f[1].state != State::Knockdown; }));
+        State s = d.w.f[1].state;
+        CHECK(s == (option == 0 ? State::Getup : option == 1 ? State::Startup : State::Dodge));
+        CHECK_EQ(d.w.illegalTransitions, 0);
+    }
+}
+
+TEST(transition_table_rejects_nonsense) {
+    CHECK(!transitionAllowed(State::Dead, State::Idle));
+    CHECK(!transitionAllowed(State::Active, State::Dodge));
+    CHECK(!transitionAllowed(State::Hitstun, State::Startup));
+    CHECK(!transitionAllowed(State::Stagger, State::Block));
+    CHECK(transitionAllowed(State::Startup, State::Dodge));
+    for (int s = 0; s < static_cast<int>(State::COUNT); ++s)
+        if (static_cast<State>(s) != State::Dead && static_cast<State>(s) != State::Getup)
+            CHECK(transitionAllowed(static_cast<State>(s), State::Dead));
+}
+
+TEST(blade_sweep_does_not_tunnel) {
+    for (const Move& m : data().moves) {
+        if (m.cls == MoveClass::Counter || m.cls == MoveClass::Grab) continue;
+        int warrior = m.weapon == WeaponId::SwordShield ? 0 : 1;
+        World w = makeDuel(data(), warrior, 0, 1);
+        float widest = 0;
+        for (int i = 0; i < m.active * 8; ++i) {
+            Capsule a = bladeAt(data(), w.f[0], m, static_cast<float>(i) / static_cast<float>(m.active * 8));
+            Capsule b =
+                bladeAt(data(), w.f[0], m, static_cast<float>(i + 1) / static_cast<float>(m.active * 8));
+            widest = std::max(widest, length(a.b - b.b));
+        }
+        CHECK(widest < 0.42f);
+    }
+}

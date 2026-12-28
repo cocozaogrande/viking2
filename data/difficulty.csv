@@ -1,0 +1,6 @@
+# Appendix E. Difficulty changes decisions, never health or damage.
+id,reaction_ms,reaction_var_ms,parry,feint,punish,adapt,tokens,decision_gap,combo_skill
+aprendiz,380,60,0.08,0,0.2,0,1,34,0.25
+guerreiro,300,45,0.2,0.1,0.45,0.3,1,24,0.55
+veterano,240,35,0.35,0.2,0.7,0.6,2,16,0.8
+lendario,190,25,0.5,0.3,0.9,1.0,3,11,0.95

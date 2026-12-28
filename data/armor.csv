@@ -1,0 +1,6 @@
+# Damage multiplier by armor and damage type.
+id,cut,pierce,blunt
+cloth,1.0,1.0,1.0
+leather,0.8,0.9,0.95
+mail,0.45,0.75,0.9
+helmet,0.4,0.6,0.75
