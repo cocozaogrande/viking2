@@ -38,7 +38,11 @@ Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get() {
 // Laptops with two graphics chips: ask for the fast one.
 const getContext = HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext = function (kind, options) {
-	return getContext.call(this, kind, /^webgl/.test(kind) ? { ...options, powerPreference: 'high-performance' } : options);
+	if (!/^webgl/.test(kind)) return getContext.call(this, kind, options);
+	// Some drivers refuse the fast chip or smoothing. A plainer picture beats none.
+	return getContext.call(this, kind, { ...options, powerPreference: 'high-performance' })
+		|| getContext.call(this, kind, options)
+		|| getContext.call(this, kind, { alpha: false, antialias: false, failIfMajorPerformanceCaveat: false });
 };
 window.gpuName = () => {
 	const gl = document.createElement('canvas').getContext('webgl'), info = gl && gl.getExtension('WEBGL_debug_renderer_info');
@@ -47,18 +51,87 @@ window.gpuName = () => {
 	return name;
 };
 const config = $GODOT_CONFIG;
-const engine = new Engine(config);
 const status = document.getElementById('status'), fill = document.getElementById('fill'), note = document.getElementById('note');
-const fail = (e) => { console.error(e); status.style.display = 'flex'; note.textContent = 'Não foi possível abrir o jogo.\n' + (e.message || e); };
-document.getElementById('canvas').addEventListener('contextmenu', (e) => e.preventDefault());
+const canvas = document.getElementById('canvas');
+let ready = false, failed = false, moved = Date.now();
+// Shows what went wrong and what to do about it. The last line is for whoever has to fix it.
+const fail = (e, help) => {
+	console.error(e);
+	if (failed) return;
+	failed = true;
+	status.style.display = 'flex';
+	const version = (navigator.userAgent.match(/(Firefox|OPR|Edg|Chrome|Version)\/[\d.]+/g) || ['?']).pop();
+	note.textContent = 'Não foi possível abrir o jogo.\n\n' + (help || 'Recarregue com Ctrl+F5. Se continuar, tente o Chrome ou o Edge atualizados.')
+		+ '\n\nMande uma foto desta tela para quem fez o jogo:\n' + [e && e.message || e, version, navigator.platform, window.gpuName()].join(' · ');
+};
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextlost', () => fail('webglcontextlost', 'A placa de vídeo parou de responder. Feche outras abas e jogos e recarregue a página.'));
+window.addEventListener('error', (e) => { if (!ready && e.message) fail(e.error || e.message); });
+window.addEventListener('unhandledrejection', (e) => { if (!ready) fail(e.reason); });
 // The game calls this once the arena is built and drawn.
-window.gameReady = () => { status.style.display = 'none'; };
-const missing = Engine.getMissingFeatures({ threads: $GODOT_THREADS_ENABLED });
-if (missing.length) {
-	fail('Recursos ausentes neste navegador:\n' + missing.join('\n'));
+window.gameReady = () => { ready = true; if (!failed) status.style.display = 'none'; };
+
+// The big files come down whole before the engine sees them, and a broken line gets four more tries. The engine itself
+// waits forever for a library that failed to arrive.
+let got = 0, open_ = 0;
+const loading = () => {
+	moved = Date.now();
+	note.textContent = open_ ? 'Baixando… ' + (got / 1e6).toFixed(0) + ' MB' : 'Preparando a arena…\nNa primeira vez pode levar um minuto.';
+	fill.style.width = Math.min(100, got / 0.79e6) + '%';
+};
+const plainFetch = window.fetch;
+window.fetch = async (what, options) => {
+	const url = String(what && what.url || what);
+	if (!/\.(wasm|pck)(\?|$)/.test(url)) return plainFetch(what, options);
+	open_++;
+	for (let tries = 0; ; tries++) {
+		let mine = 0;
+		try {
+			const answer = await plainFetch(what, options);
+			if (!answer.ok) throw new Error('HTTP ' + answer.status);
+			const parts = [], reader = answer.body.getReader();
+			for (let step; !(step = await reader.read()).done;) {
+				parts.push(step.value);
+				mine += step.value.length;
+				got += step.value.length;
+				if (!failed) loading();
+			}
+			open_--;
+			if (!failed) loading();
+			return new Response(new Blob(parts), { status: 200, headers: { 'Content-Type': answer.headers.get('Content-Type') || 'application/octet-stream' } });
+		} catch (e) {
+			got -= mine;
+			if (tries === 4) {
+				fail(url.split('/').pop() + ': ' + (e.message || e), 'A internet caiu no meio do download ou algo bloqueou um arquivo (antivírus, bloqueador, rede da escola ou do trabalho).\nTente outra rede ou desligue o bloqueador nesta página e recarregue com Ctrl+F5.');
+				throw e;
+			}
+			await new Promise((go) => setTimeout(go, 700 * (tries + 1)));
+		}
+	}
+};
+
+const works = (kind) => {
+	const gl = document.createElement('canvas').getContext(kind), lose = gl && gl.getExtension('WEBGL_lose_context');
+	if (lose) lose.loseContext();
+	return !!gl;
+};
+// A tiny program with one vector instruction: older browsers refuse it, and the engine with it.
+const simd = () => typeof WebAssembly === 'object' && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+if (typeof Engine === 'undefined') {
+	fail('index.js', 'O download foi interrompido ou bloqueado. Desligue o bloqueador de anúncios nesta página e recarregue com Ctrl+F5.');
+} else if (!simd()) {
+	fail('WebAssembly SIMD', 'Este navegador é antigo demais. Atualize o Chrome, o Edge ou o Firefox e tente de novo.');
+} else if (!works('webgl2')) {
+	fail('WebGL 2', 'O navegador está sem aceleração de vídeo (WebGL 2).\nNo Chrome ou Edge: Configurações → Sistema → ligue "Usar aceleração gráfica quando disponível" e reinicie o navegador.\nSe já estiver ligada, atualize o driver da placa de vídeo.');
 } else {
-	engine.startGame({ onProgress(done, total) { if (total > 0) { fill.style.width = (done / total * 100) + '%'; if (done >= total) note.textContent = 'Preparando a arena…'; } } })
-		.catch(fail);
+	new Engine(config).startGame({ onProgress(done, total) {
+		if (total > 0 && done >= total) loading();
+	} }).catch((e) => fail(e));
+	// Nothing for a long while: say so, but let the game go on if it is only slow.
+	const watch = setInterval(() => {
+		if (ready || failed) return clearInterval(watch);
+		if (Date.now() - moved > 45000) note.textContent = 'Está demorando mais que o normal…\nEspere mais um pouco ou recarregue com Ctrl+F5.\n' + window.gpuName();
+	}, 3000);
 }
 </script>
 </body>
