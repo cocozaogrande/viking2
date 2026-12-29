@@ -26,6 +26,26 @@ $GODOT_HEAD_INCLUDE
 <div id="turn">Vire o celular de lado para jogar.</div>
 <script src="$GODOT_URL"></script>
 <script>
+// The engine sizes the canvas by devicePixelRatio. Handing it a smaller one makes every pass cheaper, the interface and the
+// copy to the page too; the page stretches the picture back. window.drawShare is set by the game on slow machines.
+window.drawShare = 1;
+const ratio = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
+Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get() {
+	const own = ratio.get.call(window), pixels = innerWidth * innerHeight * own * own;
+	const wanted = own * Math.min(1, Math.sqrt(2.1e6 / pixels)) * window.drawShare;
+	return Math.max(wanted, Math.min(own, 500 / innerHeight));  // or the text on phones turns to mush
+} });
+// Laptops with two graphics chips: ask for the fast one.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (kind, options) {
+	return getContext.call(this, kind, /^webgl/.test(kind) ? { ...options, powerPreference: 'high-performance' } : options);
+};
+window.gpuName = () => {
+	const gl = document.createElement('canvas').getContext('webgl'), info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+	const name = gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : '?';
+	if (gl && gl.getExtension('WEBGL_lose_context')) gl.getExtension('WEBGL_lose_context').loseContext();
+	return name;
+};
 const config = $GODOT_CONFIG;
 const engine = new Engine(config);
 const status = document.getElementById('status'), fill = document.getElementById('fill'), note = document.getElementById('note');

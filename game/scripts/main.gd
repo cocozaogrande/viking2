@@ -53,8 +53,11 @@ var _debug := {"boxes": false, "slow": false, "states": false, "step": false}
 var _debug_mesh := ImmediateMesh.new()
 var _frame_time := 0.0
 var _frames := 0
-var _auto_scale := 1.0
 var _auto_step := 0
+var _auto_share := 0
+var _gpu := RenderingServer.get_video_adapter_name()
+var _show_speed := false
+var _last_frame := 0
 var _tip := 0
 
 
@@ -129,7 +132,7 @@ func _ready() -> void:
 	curtain.queue_free()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.gameReady && window.gameReady()")
-		_warn_software()
+		_ask_gpu()
 
 
 func _seat_crowd() -> void:
@@ -204,8 +207,9 @@ func _pose_fighter(v: FighterView, i: int, cheer: bool) -> void:
 
 func _apply_settings() -> void:
 	duel.camera_options(Settings.values.shake)
-	_auto_scale = 1.0
 	_auto_step = 0
+	_auto_share = 0
+	_fit_window.call_deferred()
 
 
 # ---- flow
@@ -368,6 +372,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			pause()
 			return
+		if event.physical_keycode == KEY_F8:
+			_show_speed = not _show_speed
 		if mode == "training":
 			_training_key(event.physical_keycode)
 	elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
@@ -415,7 +421,7 @@ func _process(real_dt: float) -> void:
 	if not loaded:
 		return
 	var dt := minf(real_dt, 0.1)
-	_watch_performance(real_dt)
+	_watch_performance()
 	if _paused:
 		hud.update_hud(0.0)
 		return
@@ -949,46 +955,69 @@ func _wire(a: Vector3, b: Vector3, r: float, color: Color) -> void:
 			_debug_mesh.surface_add_vertex(v)
 
 
+## The picture on slow machines: [share of the window's pixels per side, share of that for the 3D part].
+## In a browser the whole canvas shrinks, because the interface, the screen pass and the page cost pixels as well.
+const SHARES: Array[Vector2] = [Vector2(1, 1), Vector2(0.8, 1), Vector2(0.67, 1), Vector2(0.58, 0.9), Vector2(0.5, 0.85)]
+
+
 func _fit_window() -> void:
-	get_viewport().scaling_3d_scale = arena.full_scale() * _auto_scale
+	var share := SHARES[_auto_share]
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.drawShare = %f" % share.x)
+		get_viewport().scaling_3d_scale = arena.full_scale() * share.y
+	else:
+		get_viewport().scaling_3d_scale = arena.full_scale() * share.x * share.y
 
 
-## A browser without graphics acceleration draws everything on the processor. No setting of ours helps then, so say it.
-func _warn_software() -> void:
-	var slow: Variant = JavaScriptBridge.eval("""(() => {
-		const gl = document.createElement('canvas').getContext('webgl');
-		const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
-		const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
-		if (!/swiftshader|llvmpipe|software|basic render/i.test(name)) return 0;
+func _lighten() -> void:
+	while _auto_step < 3:
+		_auto_step += 1
+		arena.lighten(_auto_step)
+
+
+## A browser without graphics acceleration draws everything on the processor. No setting of ours makes up for that, so say it.
+func _ask_gpu() -> void:
+	_gpu = str(JavaScriptBridge.eval("window.gpuName ? window.gpuName() : '?'"))
+	var software := RegEx.create_from_string("(?i)swiftshader|llvmpipe|software|basic render")
+	if not software.search(_gpu):
+		return
+	JavaScriptBridge.eval("""(() => {
 		const note = document.createElement('div');
 		note.textContent = %s;
 		note.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:#5a1d14;color:#fff;font:16px sans-serif;text-align:center;cursor:pointer;z-index:9;opacity:.95';
 		note.onclick = () => { note.remove(); document.querySelector('canvas').focus(); };
 		document.body.append(note);
-		return 1;
 	})()""" % JSON.stringify(tr("WARN_SOFTWARE")))
-	if slow:
-		while _auto_step < 3:
-			_auto_step += 1
-			arena.lighten(_auto_step)
-		_auto_scale = 0.6
-		_fit_window()
+	_lighten()
+	_auto_share = SHARES.size() - 1
+	_fit_window()
 
 
-## Lowers the 3D resolution when the machine cannot keep up, never below 0.6 of the full one.
-func _watch_performance(dt: float) -> void:
-	if dt > 0.5:
+## Lowers the picture's cost when the machine cannot keep up. Far behind, it takes several steps at once.
+func _watch_performance() -> void:
+	# The engine caps the time it reports at 8 ticks, so below 8 FPS its own number is wrong.
+	var now := Time.get_ticks_usec()
+	var dt := (now - _last_frame) / 1e6
+	_last_frame = now
+	if dt > 1.0:
 		return
 	_frame_time += dt
 	_frames += 1
-	if _frame_time < 2.0:
+	if _frame_time < 1.5:
 		return
 	var mean := _frame_time / _frames
 	_frame_time = 0.0
 	_frames = 0
-	if mean > 1.0 / 48.0 and not auto_play and (_auto_step < 3 or _auto_scale > 0.6):
-		if _auto_step < 3:
-			_auto_step += 1
-			arena.lighten(_auto_step)
-		_auto_scale = maxf(0.6, _auto_scale - (0.08 if mean < 1.0 / 30.0 else 0.2))
-		_fit_window()
+	var size_ := get_window().size
+	hud.speed_text = "%d FPS · %d×%d · %s" % [roundi(1.0 / mean), size_.x, size_.y, _gpu] if _show_speed or mean > 1.0 / 25.0 else ""
+	if mean < 1.0 / 48.0 or auto_play or (_auto_step == 3 and _auto_share == SHARES.size() - 1):
+		return
+	if mean > 1.0 / 30.0:
+		_lighten()
+		_auto_share = mini(_auto_share + 2, SHARES.size() - 1)
+	elif _auto_step < 3:
+		_auto_step += 1
+		arena.lighten(_auto_step)
+	else:
+		_auto_share += 1
+	_fit_window()

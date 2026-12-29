@@ -54,4 +54,9 @@ together with the outline when the frame rate stays low. Real frame rates are st
   outline goes (thinner than a pixel, it broke into dots), and the resolution stops at 0.6.
 - A browser without graphics acceleration gets a notice.
 
+The user still saw no change. In software at 1080p with every saving on, the screen pass alone was a third of the frame: it ran at the
+window's full size, whatever the 3D scale. So in a browser the whole canvas now shrinks (`SHARES` in `main.gd`, `drawShare` in the page),
+down to half per side, and is never above 2.1 megapixels. The main thread needs 12-14 ms per frame, so drawing is the limit.
+Measured in software at 1920x1080: 2.3 before, 4.5 frames per second after. When slow, or with F8, the game shows its frame rate, canvas size and graphics chip.
+
 Real frame rates are still not measured here.

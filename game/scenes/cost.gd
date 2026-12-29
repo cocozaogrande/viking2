@@ -1,5 +1,5 @@
 extends Node
-## Hides one part of the picture at a time and prints what a frame costs without it. usage: -- <quality>
+## Hides one part of the picture at a time and prints what a frame costs without it. usage: -- <quality> [light]   (light: as on a machine that cannot keep up)
 ## Drawing stays off between measurements. That needs --fixed-fps.
 var game: Node3D
 
@@ -26,6 +26,12 @@ func _ready() -> void:
 	print("scripts: mean %.2f ms, worst %.2f ms" % [total / 120000.0, worst / 1000.0])
 	game.set_process(false)
 	var a: Arena = game.arena
+	if OS.get_cmdline_user_args().size() > 1:
+		for i in 3:
+			a.lighten(i + 1)
+		game._auto_share = 4
+		game._fit_window()
+		game._process(0.001)
 	var groups := {"all": [], "screen pass": [game._screen], "hud": [game.hud], "fighters": game.views, "crowd": a._crowd, "mist": a._banks, "lights": a._lights, "grass": a._grass[0] + a._grass[1], "snow": [a._snow, a._embers]}
 	for n in a.get_children():
 		var key := ""
@@ -44,6 +50,12 @@ func _ready() -> void:
 		await measure("without " + key if key != "all" else "everything")
 		for n in shown:
 			n.visible = true
+	get_viewport().disable_3d = true
+	await measure("no 3D at all")
+	game._screen.visible = false
+	await measure("no 3D, no screen pass")
+	game._screen.visible = true
+	get_viewport().disable_3d = false
 	a._env.glow_enabled = false
 	await measure("without glow")
 	a._env.background_mode = Environment.BG_COLOR

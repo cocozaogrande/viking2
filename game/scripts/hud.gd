@@ -13,6 +13,8 @@ var danger_at := [Vector2.ZERO, Vector2.ZERO]
 var prompt := ""
 var help := ""
 var debug_text := ""
+var speed_text := ""  # shown when the game runs slowly, or with F8
+var _since_draw := 0.0
 var _ghost := [100.0, 100.0]
 var _ghost_wait := [0.0, 0.0]
 var _hp := [100.0, 100.0]
@@ -75,7 +77,11 @@ func update_hud(dt: float) -> void:
 		_ghost_wait[i] -= dt
 		if _ghost_wait[i] <= 0.0 or _ghost[i] < hp:
 			_ghost[i] = move_toward(_ghost[i], hp, dt * 55.0)
-	queue_redraw()
+	# Thirty redraws a second are enough for bars, and each one uploads every shape again.
+	_since_draw += dt
+	if _since_draw >= 1.0 / 31.0 or dt == 0.0:
+		_since_draw = 0.0
+		queue_redraw()
 
 
 func _text(font: Font, at: Vector2, s: String, size_: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
@@ -106,6 +112,8 @@ func _bar(x: float, y: float, w: float, h: float, value: float, color: Color, fl
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
+	if speed_text:
+		_text(Look.text, Vector2(w / 2.0, 20.0), speed_text, 14, Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
 	if fighters.size() == 2 and shown > 0.01:
 		_draw_fighter(0, 34.0, false)
 		_draw_fighter(1, w - 34.0, true)

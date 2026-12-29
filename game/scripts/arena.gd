@@ -16,6 +16,7 @@ var _lights: Array[OmniLight3D] = []
 var _grass: Array[Array] = [[], []]
 var _land := PackedByteArray()
 var _crowd: Array[Node3D] = []
+var _stones: Array[MultiMeshInstance3D] = []
 var _embers: CPUParticles3D
 var _snow: CPUParticles3D
 var _props: Node3D
@@ -531,7 +532,7 @@ func _pebbles() -> void:
 		var size := 0.05 + 0.20 * pow(random.randf(), 3.0)
 		spots.append(Transform3D(Basis.from_euler(Vector3(random.randf() * 0.6, random.randf() * TAU, 0)).scaled(Vector3(size * 1.3, size, size)), at))
 		tints.append(Color.WHITE * random.randf_range(0.6, 1.0))
-	_scatter(mesh, spots, tints, 40.0)
+	_stones = _scatter(mesh, spots, tints, 40.0)
 
 
 ## Low banks of haze between the field and the slopes. They split the distance into planes.
@@ -621,6 +622,8 @@ func apply_quality() -> void:
 	_env.glow_enabled = q > 1
 	_snow.visible = q > 0
 	_show_grass(0, true)
+	for n in _stones:
+		n.visible = true
 	_show_grass(1, q > 1)
 	for i in _lights.size():
 		_lights[i].visible = q > 0 or i % 2 == 0
@@ -650,6 +653,8 @@ func lighten(step: int) -> void:
 				_crowd[i].visible = i % 2 == 0
 		3:
 			_show_grass(0, false)
+			for n in _stones:
+				n.visible = false
 			get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 			# Without multisampling a line thinner than a pixel breaks into black dots.
 			FighterMaterials.outline(false)
