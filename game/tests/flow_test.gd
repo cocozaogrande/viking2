@@ -328,6 +328,8 @@ func _spear_kick_grab() -> void:
 		await frames(12)
 		var high := 0.0
 		var held := false
+		var cry := 0.0
+		var ache := 0.0
 		key(KEY_G, true)
 		await frames(2)
 		key(KEY_G, false)
@@ -337,6 +339,9 @@ func _spear_kick_grab() -> void:
 			held = held or foe.state == "Grabbed"
 			if foe.state in ["Grabbed", "Launched"]:
 				high = maxf(high, game.views[1].chest_position.y)
+			cry = maxf(cry, game.views[0]._face.get_blend_shape_value(3))
+			ache = maxf(ache, game.views[1]._face.get_blend_shape_value(2))
+		check(cry > 0.6 and ache > 0.3, "%s shouts and the opponent's face shows pain" % who)
 		check(held and high > 1.8, "%s lifts the opponent overhead (%.2f m)" % [who, high])
 
 

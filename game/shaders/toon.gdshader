@@ -30,7 +30,7 @@ void light() {
 	float lit = dot(NORMAL, LIGHT);
 	if (LIGHT_IS_DIRECTIONAL) {
 		float step_ = smoothstep(0.02, 0.10, lit) * smoothstep(0.25, 0.55, ATTENUATION);
-		vec3 shade = kind > 0.55 && kind < 0.85 ? vec3(0.68, 0.50, 0.48) : vec3(0.46, 0.46, 0.56);
+		vec3 shade = kind > 0.55 && kind < 0.85 ? vec3(0.74, 0.58, 0.60) : vec3(0.46, 0.46, 0.56);
 		vec3 k = mix(shade, vec3(1.0), step_);
 		if (kind > 0.25 && kind < 0.55) {
 			float spark = smoothstep(0.90, 0.94, dot(normalize(LIGHT + VIEW), NORMAL));
@@ -39,7 +39,7 @@ void light() {
 		if (kind < 0.25) {
 			k = mix(vec3(0.55), vec3(0.8), step_);
 		}
-		DIFFUSE_LIGHT += k * LIGHT_COLOR / PI * 0.80;
+		DIFFUSE_LIGHT += k * LIGHT_COLOR / PI * (kind > 0.55 && kind < 0.85 ? 0.36 : 0.54);
 	} else {
 		DIFFUSE_LIGHT += smoothstep(0.0, 0.15, lit) * ATTENUATION * LIGHT_COLOR / PI;
 	}

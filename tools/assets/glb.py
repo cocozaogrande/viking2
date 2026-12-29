@@ -9,9 +9,10 @@ class Surface:
     def __init__(self, material):
         self.material = material
         self.pos, self.nrm, self.uv, self.col, self.joints, self.weights, self.idx = [], [], [], [], [], [], []
+        self.targets, self.mor = [], []  # morph target names, and per vertex offsets shaped (n, targets, 3)
         self.count = 0
 
-    def add(self, pos, nrm, uv, idx, col=None, joints=None, weights=None):
+    def add(self, pos, nrm, uv, idx, col=None, joints=None, weights=None, morph=None):
         pos = np.asarray(pos, np.float32)
         n = len(pos)
         self.pos.append(pos)
@@ -23,6 +24,8 @@ class Surface:
             weights = np.tile(np.array([1, 0, 0, 0], np.float32), (n, 1))
         self.weights.append(np.asarray(weights, np.float32))
         self.idx.append(np.asarray(idx, np.uint32).reshape(-1) + self.count)
+        if self.targets:
+            self.mor.append(np.asarray([(morph or {}).get(t, np.zeros((n, 3))) for t in self.targets], np.float32).transpose(1, 0, 2))
         self.count += n
 
 
@@ -61,7 +64,7 @@ def write_glb(path, nodes, bones=None):
         ibm = accessor(inv.reshape(len(bones), 16), 5126, "MAT4")
         doc["skins"] = [{"joints": list(range(len(bones))), "inverseBindMatrices": ibm, "skeleton": 0}]
     for name, surfaces in nodes:
-        prims = []
+        prims, targets = [], []
         for s in surfaces:
             if not s.count:
                 continue
@@ -74,8 +77,12 @@ def write_glb(path, nodes, bones=None):
             if bones:
                 attrs["JOINTS_0"] = accessor(np.concatenate(s.joints), 5121, "VEC4", 34962)
                 attrs["WEIGHTS_0"] = accessor(np.concatenate(s.weights), 5126, "VEC4", 34962)
-            prims.append({"attributes": attrs, "indices": accessor(np.concatenate(s.idx), 5125, "SCALAR", 34963), "material": material(s.material)})
-        doc["meshes"].append({"name": name, "primitives": prims})
+            prim = {"attributes": attrs, "indices": accessor(np.concatenate(s.idx), 5125, "SCALAR", 34963), "material": material(s.material)}
+            if s.targets:
+                targets, mor = s.targets, np.concatenate(s.mor)
+                prim["targets"] = [{"POSITION": accessor(np.ascontiguousarray(mor[:, k]), 5126, "VEC3", 34962, True)} for k in range(len(targets))]
+            prims.append(prim)
+        doc["meshes"].append({"name": name, "primitives": prims, **({"weights": [0.0] * len(targets), "extras": {"targetNames": targets}} if targets else {})})
         node = {"name": name, "mesh": len(doc["meshes"]) - 1}
         if bones:
             node["skin"] = 0

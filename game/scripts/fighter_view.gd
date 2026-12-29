@@ -119,6 +119,12 @@ var _cloak := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _cloak_speed := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _last_vel := Vector3.ZERO
 
+# The face: how much of each expression shows now.
+const MOODS := ["blink", "anger", "pain", "shout"]
+var _face: MeshInstance3D
+var _mood := [0.0, 0.3, 0.0, 0.0]
+var _next_blink := 1.5
+
 
 func setup(duel: SkjaldDuel, id: String) -> void:
 	_duel = duel
@@ -130,6 +136,8 @@ func setup(duel: SkjaldDuel, id: String) -> void:
 	skeleton = body.find_children("*", "Skeleton3D")[0]
 	for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D"):
 		_dress(mesh)
+		if mesh.get_blend_shape_count() > 0:
+			_face = mesh
 		mesh.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 5, 6))
 	var gear: Node3D = load("res://assets/gear.glb").instantiate()
 	weapon = _take(gear, weapon_name)
@@ -249,6 +257,46 @@ func update_view(s: Dictionary, foe: Dictionary, dt: float, over: bool) -> void:
 	if s.pos.y > s.floor + 0.25:
 		_hang = 0.22
 	_solve(_shown, s, dt)
+	_express(s, over, dt)
+
+
+## Picks the expression for the moment and eases the face into it.
+func _express(s: Dictionary, over: bool, dt: float) -> void:
+	if _face == null:
+		return
+	var want := [0.0, 0.35, 0.0, 0.0]
+	match s.state:
+		"Startup", "Active", "Recovery":
+			var info: Dictionary = _duel.move_info(s.move) if s.move >= 0 else {}
+			var big: bool = info.get("class", "") in ["heavy", "riposte", "counter", "throw", "grab"] or info.get("slot", "") in ["KICK", "LAUNCH", "JH"]
+			var cry := 0.0 if s.state == "Recovery" else (1.0 if s.state == "Active" else 0.35)
+			want = [0.0, 1.0, 0.0, cry * (1.0 if big else 0.35)]
+		"Charge", "Execution": want = [0.0, 1.0, 0.0, 0.9]
+		"Grab": want = [0.0, 1.0, 0.0, 0.9 if s.frame > 32 else 0.25]
+		"Block", "Parry", "Blockstun": want = [0.0, 1.0, 0.25 if s.state == "Blockstun" else 0.0, 0.0]
+		"Hitstun", "Knockdown": want = [0.0, 0.0, 1.0, 0.0]
+		"Launched", "Grabbed": want = [0.0, 0.0, 0.45, 0.75]
+		"Dead", "Executed": want = [1.0 if s.frame > 30 else 0.0, 0.0, 0.0 if s.frame > 30 else 1.0, 0.18]
+		_:
+			if over:
+				want = [0.0, 0.3, 0.0, 0.9]
+			elif s.berserk > 0:
+				want = [0.0, 1.0, 0.0, 0.3]
+	_next_blink -= dt
+	if _next_blink < 0.0:
+		_next_blink = randf_range(1.6, 4.5)
+	# Pain already narrows the eyes; both at once would push the lids too far.
+	if _next_blink < 0.11:
+		want[0] = 1.0
+	want[0] = maxf(0.0, want[0] - want[2])
+	for i in 4:
+		_mood[i] = lerpf(_mood[i], want[i], 1.0 - exp(-dt * (45.0 if i == 0 else 22.0)))
+		_face.set_blend_shape_value(i, _mood[i])
+
+
+## The way the head points, for portraits.
+func facing() -> Vector3:
+	return (global_basis * (_global["head"] as Transform3D).basis * Vector3.BACK).normalized()
 
 
 func _u(s: Dictionary, key: String) -> float:

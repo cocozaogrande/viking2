@@ -8,6 +8,7 @@ var views: Array[FighterView] = []
 var cam := Camera3D.new()
 
 func _ready() -> void:
+	FighterMaterials.outline.call_deferred(true)  # as in the game
 	var err := duel.load_data("res://data")
 	if err: push_error(err)
 	var env := WorldEnvironment.new()
@@ -73,10 +74,14 @@ func _run() -> void:
 			if t in stops:
 				_aim(view)
 				# Drawing is off except for captures: software rendering is slow. Needs --fixed-fps.
-				if view.begins_with("face"):
+				if view.begins_with("face") or view.begins_with("port") or view.begins_with("three"):
 					for v in views:
 						for n: Node3D in [v.weapon, v.shield]:
 							if n: n.visible = false
+				if OS.get_environment("MOOD"):  # four numbers: blink, anger, pain, shout
+					var mood := OS.get_environment("MOOD").split_floats(",")
+					for v in views:
+						for i in 4: v._face.set_blend_shape_value(i, mood[i])
 				RenderingServer.render_loop_enabled = true
 				for n in 3:
 					await RenderingServer.frame_post_draw
@@ -98,6 +103,8 @@ func _aim(view: String) -> void:
 		"front": cam.position = mid + Vector3(0.9, 0.35, -3.4) ; mid = views[0].position + Vector3(0, 1.0, 0); cam.position = mid + Vector3(1.0, 0.3, 3.6)
 		"faceA": mid = views[0].head_position; cam.position = mid + Vector3(0.28, 0.04, 0.72)
 		"faceB": mid = views[1].head_position; cam.position = mid + Vector3(-0.28, 0.04, -0.72)
+		"portA": mid = views[0].head_position + Vector3(0, 0.01, 0); cam.position = mid + views[0].facing() * 0.62
+		"threeA": mid = views[0].head_position + Vector3(0, 0.01, 0); cam.position = mid + views[0].facing().rotated(Vector3.UP, 0.7) * 0.62
 		"bodyA": mid = views[0].position + Vector3(0, 0.95, 0); cam.position = mid + Vector3(1.2, 0.3, 2.9)
 		"bodyB": mid = views[1].position + Vector3(0, 0.98, 0); cam.position = mid + Vector3(-1.2, 0.3, -2.9)
 	cam.look_at(mid)

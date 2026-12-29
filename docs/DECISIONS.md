@@ -47,3 +47,10 @@
   and one comes back every four seconds.
 - A grab lifts the opponent overhead and hurls them where the stick points.
 - Missed attacks may flow into the next one late in the recovery, so mashing makes a string even out of range.
+
+## Faces
+
+- Eyes, brows, nose shading, mouth and marks are drawn as thin patches cast onto the front of the head (`Fighter.decal`). The sockets
+  and lips of the base mesh are closed first, and the faces that fold inward are dropped, or the outline pass paints them black.
+- Four blend shapes, `blink`, `anger`, `pain` and `shout`, live on a separate small mesh so the body does not pay for them.
+  `FighterView._express` picks them from the fight state.
