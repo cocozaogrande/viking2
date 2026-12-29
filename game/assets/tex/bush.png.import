@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cv736xgb0o7g1"
-path="res://.godot/imported/field_near.png-23d48f9910ee2854693fbe8924f461cf.ctex"
+uid="uid://bgydkhm232inm"
+path="res://.godot/imported/bush.png-ba9b1e9e648de76c854037fbaf359223.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/tex/field_near.png"
-dest_files=["res://.godot/imported/field_near.png-23d48f9910ee2854693fbe8924f461cf.ctex"]
+source_file="res://assets/tex/bush.png"
+dest_files=["res://.godot/imported/bush.png-ba9b1e9e648de76c854037fbaf359223.ctex"]
 
 [params]
 

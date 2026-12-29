@@ -1,6 +1,7 @@
 extends Node
 ## Plays the real game with the AI on both sides and saves chosen moments, for review.
 ## usage: godot --path game --fixed-fps 60 scenes/capture.tscn -- <out dir> <warrior> <quality> <seed> <frame,...|menu:screen,...|exec:shot>
+## ARENA=forest in the environment picks the arena.
 ## Drawing stays off between captures. That needs --fixed-fps.
 
 var game: Node3D
@@ -10,6 +11,7 @@ func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	seed(int(a[3]))
 	Settings.values.quality = int(a[2])
+	Settings.values.arena = maxi(0, ArenaThemes.ORDER.find(OS.get_environment("ARENA")))
 	if a.size() > 5:
 		Settings.values.language = a[5]
 		TranslationServer.set_locale(a[5])

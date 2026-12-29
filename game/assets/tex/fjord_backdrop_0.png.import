@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xtxase6xd2hu"
-path="res://.godot/imported/backdrop_0.png-13d54d20f23a36e4ce5f0baccd30d721.ctex"
+uid="uid://csy62hm6kjbgl"
+path="res://.godot/imported/fjord_backdrop_0.png-d4dfdd50b875f835bc4b6c912f7ae4e4.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/tex/backdrop_0.png"
-dest_files=["res://.godot/imported/backdrop_0.png-13d54d20f23a36e4ce5f0baccd30d721.ctex"]
+source_file="res://assets/tex/fjord_backdrop_0.png"
+dest_files=["res://.godot/imported/fjord_backdrop_0.png-d4dfdd50b875f835bc4b6c912f7ae4e4.ctex"]
 
 [params]
 

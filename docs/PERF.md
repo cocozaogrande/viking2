@@ -60,3 +60,10 @@ down to half per side, and is never above 2.1 megapixels. The main thread needs 
 Measured in software at 1920x1080: 2.3 before, 4.5 frames per second after. When slow, or with F8, the game shows its frame rate, canvas size and graphics chip.
 
 Real frame rates are still not measured here.
+
+## Arenas (three new ones)
+
+Every arena is painted the same way: `tools/assets/bake_scenery.sh <snow|forest|shore|fjord>` writes `<arena>_backdrop_*` and `<arena>_field_*`.
+Only one arena exists at a time. Snow, leaves, drizzle and birds move in vertex shaders, so they cost no processor time.
+Still props and the crowd are joined into a few meshes at start, and the interface is one triangle batch, to cut draw calls in the browser.
+The picture only stays smaller when that buys at least 12% in frame time, otherwise the sharpness returns (`_judge` in main.gd).

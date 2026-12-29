@@ -316,6 +316,10 @@ func _screen_select() -> void:
 		if first == null:
 			first = b
 	v.add_child(_gap(8))
+	var places := []
+	for place in ArenaThemes.ORDER:
+		places.append(tr("arena_" + place))
+	_choice(v, tr("ARENA"), places, Settings.values.arena, func(i: int) -> void: Settings.put("arena", i))
 	if _mode in ["duel", "watch"]:
 		var names := []
 		for d in duel.difficulties():

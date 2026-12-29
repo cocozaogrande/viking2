@@ -28,3 +28,10 @@ static func outline(on: bool) -> void:
 	for key: String in _cache:
 		if not key in ["ink", "shade"]:
 			_cache[key].next_pass = _cache["ink" if on else "shade"]
+
+
+## Turns the fighters' shadows with the sun of the arena. A low sun gets a shorter one than it should.
+static func shadow(sun: Vector3, color: Color, alpha: float) -> void:
+	outline(true)
+	_cache["shade"].set_shader_parameter("slant", (Vector2(-sun.x, -sun.z) / sun.y * 0.74).limit_length(2.7))
+	_cache["shade"].set_shader_parameter("color", Vector4(color.r, color.g, color.b, alpha))

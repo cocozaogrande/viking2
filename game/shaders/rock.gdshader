@@ -6,6 +6,11 @@ uniform sampler2D rock_a : source_color, repeat_enable, filter_linear_mipmap_ani
 uniform sampler2D rock_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D splat : repeat_enable, filter_linear_mipmap;
 
+uniform vec3 cap = vec3(0.085, 0.10, 0.032);  // what lies on top: moss, snow
+uniform float cap_low = 0.50;
+uniform vec3 foot = vec3(0.075, 0.052, 0.034);
+uniform float bright = 1.0;
+
 varying vec3 world;
 varying vec3 side;
 
@@ -26,11 +31,11 @@ void fragment() {
 	vec3 bump = vec3(0.0, nx.y, nx.x) * w.x + vec3(ny.x, 0.0, ny.y) * w.y + vec3(nz.x, nz.y, 0.0) * w.z;
 	n = normalize(n + bump * 0.9);
 	vec3 s = texture(splat, world.xz * 0.16 + world.y * 0.07).rgb;
-	float moss = smoothstep(0.50, 0.78, n.y * 0.62 + s.r * 0.5) * smoothstep(0.35, 0.6, s.g);
+	float moss = smoothstep(cap_low, cap_low + 0.28, n.y * 0.62 + s.r * 0.5) * max(smoothstep(0.35, 0.6, s.g), step(cap_low, 0.3));
 	float earth = 1.0 - smoothstep(0.0, 0.42, world.y + (s.b - 0.5) * 0.35);
-	vec3 col = mix(vec3(dot(a, vec3(0.33))), a, 0.6) * (0.55 + 0.6 * s.g) * vec3(0.98, 1.0, 1.02);
-	col = mix(col, vec3(0.085, 0.10, 0.032) * (0.6 + s.b), moss * 0.85);
-	col = mix(col, vec3(0.075, 0.052, 0.034), earth * 0.75 * step(world.y, 1.0));
+	vec3 col = mix(vec3(dot(a, vec3(0.33))), a, 0.6) * (0.55 + 0.6 * s.g) * vec3(0.98, 1.0, 1.02) * bright;
+	col = mix(col, cap * mix(0.6 + s.b, 1.0, step(cap_low, 0.3)), moss * 0.92);
+	col = mix(col, foot, earth * 0.75 * step(world.y, 1.0));
 	ALBEDO = col * COLOR.rgb;
 	ROUGHNESS = mix(0.80, 0.97, moss) - 0.15 * s.b;
 	SPECULAR = 0.3;

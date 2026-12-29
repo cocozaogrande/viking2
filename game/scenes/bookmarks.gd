@@ -1,6 +1,6 @@
 extends Node
 ## Photographs the scenery from fixed places, for before and after comparisons, and prints the render load.
-## usage: godot --path game --fixed-fps 60 scenes/bookmarks.tscn -- <out dir> <quality>
+## usage: godot --path game --fixed-fps 60 scenes/bookmarks.tscn -- <out dir> <quality> [arena]
 ## Drawing stays off between captures. That needs --fixed-fps.
 
 const SHOTS := [
@@ -14,6 +14,8 @@ func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	seed(5)
 	Settings.values.quality = int(a[1])
+	if a.size() > 2:
+		Settings.values.arena = ArenaThemes.ORDER.find(a[2])
 	var game: Node3D = load("res://scenes/main.tscn").instantiate()
 	game.auto_play = true
 	add_child(game)

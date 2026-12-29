@@ -1,13 +1,14 @@
 extends Node
 ## Renders the distant land ("far", six cube faces) or the lit field ("ground", two top views) to PNG.
 ## Run through tools/assets/bake_scenery.sh, which also packs the pictures into game/assets/tex.
-## usage: godot --path game --fixed-fps 60 scenes/bake.tscn -- <out dir> <far|ground>
+## usage: godot --path game --fixed-fps 60 scenes/bake.tscn -- <out dir> <far|ground> <arena>
 
 
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	Arena.stage = a[1]
 	Settings.values.quality = 2
+	Settings.values.arena = ArenaThemes.ORDER.find(a[2])
 	var game: Node3D = load("res://scenes/main.tscn").instantiate()
 	add_child(game)
 	while not game.loaded:
@@ -18,8 +19,8 @@ func _ready() -> void:
 		if n is CanvasLayer or n is FighterView or n is Vfx:
 			n.visible = false
 	var arena: Arena = game.arena
-	arena._embers.visible = false
-	arena._snow.visible = false
+	for n in arena._live:
+		n.visible = false
 	var view := SubViewport.new()
 	view.msaa_3d = Viewport.MSAA_4X
 	view.positional_shadow_atlas_size = 0
@@ -42,18 +43,18 @@ func _ready() -> void:
 		cam.near = 0.5
 		cam.position = Vector3(0, 1.8, 0)
 		for n in arena.get_children():
-			if n is MeshInstance3D and n.mesh is ArrayMesh and Vector2(n.position.x, n.position.z).length() < Arena.NEAR and n.material_override == null:
+			if n is MeshInstance3D and n.mesh is ArrayMesh and Vector2(n.position.x, n.position.z).length() < arena.near and n.material_override == null:
 				n.visible = false
 			if n is MultiMeshInstance3D:
 				var mm: MultiMesh = n.multimesh
 				for i in mm.instance_count:
 					var t := mm.get_instance_transform(i)
-					if Vector2(t.origin.x, t.origin.z).length() < Arena.NEAR:
+					if Vector2(t.origin.x, t.origin.z).length() < arena.near:
 						mm.set_instance_transform(i, t.scaled_local(Vector3.ONE * 0.0001))
 		for n in arena._crowd:
 			n.visible = false
 		for n in arena.find_children("*", "MeshInstance3D", true, false):
-			if n.material_override is ShaderMaterial and not n.material_override.shader.resource_path.get_file() in ["terrain.gdshader", "water.gdshader"]:
+			if n.material_override is ShaderMaterial and not n.material_override.shader.resource_path.get_file() in ["terrain.gdshader", "land.gdshader", "water.gdshader"]:
 				n.visible = false
 		for f: Array in [["px", Vector3.RIGHT, Vector3.UP], ["nx", Vector3.LEFT, Vector3.UP], ["pz", Vector3.BACK, Vector3.UP], ["nz", Vector3.FORWARD, Vector3.UP], ["py", Vector3.UP, Vector3.BACK], ["ny", Vector3.DOWN, Vector3.FORWARD]]:
 			cam.look_at(cam.position + f[1], f[2])
@@ -71,7 +72,7 @@ func _ready() -> void:
 		cam.rotation = Vector3(-PI / 2, 0, 0)
 		# Things on the field leave their shadow in the picture, not themselves.
 		for n in arena.find_children("*", "GeometryInstance3D", true, false):
-			if n.material_override is ShaderMaterial and n.material_override.shader.resource_path.ends_with("terrain.gdshader"):
+			if n.material_override is ShaderMaterial and n.material_override.shader.resource_path.get_file() in ["terrain.gdshader", "land.gdshader"]:
 				continue
 			var soft: bool = n is MultiMeshInstance3D and n in arena._grass[0] + arena._grass[1]
 			if soft or n.material_override is ShaderMaterial and not n.material_override.shader.resource_path.ends_with("rock.gdshader"):

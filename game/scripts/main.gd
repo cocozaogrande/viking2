@@ -15,6 +15,9 @@ var warrior := "kari"
 var views: Array[FighterView] = []
 var camera := Camera3D.new()
 var arena := Arena.new()
+var _crowd_poses: Array[Dictionary] = []
+var _foot_down: Array[bool] = [false, false, false, false]
+var _applied_quality := -1
 var vfx := Vfx.new()
 var hud := Hud.new()
 var menus := Menus.new()
@@ -57,6 +60,9 @@ var _auto_step := 0
 var _auto_share := 0
 var _gpu := RenderingServer.get_video_adapter_name()
 var _show_speed := false
+var _share_helps := true  # false once fewer pixels turned out not to help: then the processor is the limit
+var _mean_before := 0.0
+var _share_before := 0
 var _last_frame := 0
 var _tip := 0
 
@@ -173,6 +179,7 @@ func _seat_crowd() -> void:
 					materials.append(plain[mat])
 				parts.append({"mesh": keep, "at": home * n.global_transform, "materials": materials})
 			poses.append({"parts": parts})
+	_crowd_poses = poses
 	arena.seat_crowd(poses)
 	arena.apply_quality()
 
@@ -207,14 +214,43 @@ func _pose_fighter(v: FighterView, i: int, cheer: bool) -> void:
 
 func _apply_settings() -> void:
 	duel.camera_options(Settings.values.shake)
+	if loaded and phase == Phase.ATTRACT and arena.kind != ArenaThemes.current():
+		_change_arena.call_deferred()  # seen right away behind the menu
+	if Settings.values.quality == _applied_quality:
+		return
+	_applied_quality = Settings.values.quality
 	_auto_step = 0
 	_auto_share = 0
+	_share_helps = true
 	_fit_window.call_deferred()
+
+
+## Puts the chosen arena in place of the one that stands.
+func _change_arena() -> void:
+	vfx.ground = arena.theme.dust
+	(_screen.material as ShaderMaterial).set_shader_parameter("fade", arena.theme.get("fade", 0.0))
+	(_screen.material as ShaderMaterial).set_shader_parameter("warmth", arena.theme.get("warmth", 1.0))
+	if arena.kind == ArenaThemes.current():
+		return
+	var old := arena
+	arena = Arena.new()
+	remove_child(old)
+	old.queue_free()
+	add_child(arena)
+	move_child(arena, 0)
+	if _crowd_poses:
+		arena.seat_crowd(_crowd_poses)
+	arena.apply_quality()
+	for i in _auto_step:
+		arena.lighten(i + 1)
+	_fit_window()
+	_change_arena()
 
 
 # ---- flow
 
 func attract() -> void:
+	_change_arena()
 	phase = Phase.ATTRACT
 	get_tree().paused = false
 	_paused = false
@@ -231,6 +267,7 @@ func attract() -> void:
 func begin(new_mode: String, who: String) -> void:
 	mode = new_mode
 	warrior = who
+	_change_arena()
 	get_tree().paused = false
 	_paused = false
 	menus.close()
@@ -749,6 +786,13 @@ func _dress_fighter(i: int, dt: float) -> void:
 	var streak: bool = s.state in ["Dodge", "Charge"] or (s.state == "Jump" and s.jumps == 2 and s.frame < 16)
 	vfx.trail(i + 2, streak, v.chest_position + Vector3(0, 0.25, 0), v.chest_position - Vector3(0, 0.75, 0), Color(0.7, 0.85, 1.0, 0.22), dt)
 	hud.danger_at[i] = camera.unproject_position(v.weapon_tip) if not camera.is_position_behind(v.weapon_tip) else Vector2(-200, -200)
+	for k in 2:
+		var down := v.foot_planted(k)
+		if down and not _foot_down[i * 2 + k] and arena.kind == "snow":
+			var at := v.foot_world(k)
+			arena.step(at + v.basis.z * 0.06, v.rotation.y)
+			vfx.dust(at - Vector3(0, 0.1, 0), 0.4)
+		_foot_down[i * 2 + k] = down
 	# Breath shows in the cold, faster when tired.
 	_breath[i] -= dt * (1.0 + 1.8 * (1.0 - s.stamina / 100.0) + (1.5 if s.berserk > 0 else 0.0))
 	if _breath[i] <= 0.0 and s.state != "Dead":
@@ -772,10 +816,10 @@ func _feedback(dt: float) -> void:
 	var m: ShaderMaterial = _screen.material
 	m.set_shader_parameter("speed", _speed if Settings.values.blur else 0.0)
 	m.set_shader_parameter("wounded", hurt)
-	var glare := Arena.SUN.normalized().dot(-camera.global_basis.z)
+	var glare := arena.sun.normalized().dot(-camera.global_basis.z)
 	m.set_shader_parameter("rays", smoothstep(0.35, 0.8, glare) if Settings.values.quality > 1 and _auto_step == 0 else 0.0)
 	if glare > 0.3:
-		m.set_shader_parameter("sun_at", camera.unproject_position(camera.global_position + Arena.SUN * 100.0) / get_viewport().get_visible_rect().size)
+		m.set_shader_parameter("sun_at", camera.unproject_position(camera.global_position + arena.sun * 100.0) / get_viewport().get_visible_rect().size)
 	m.set_shader_parameter("flash", _flash)
 	var plain := get_viewport().msaa_3d == Viewport.MSAA_DISABLED
 	m.set_shader_parameter("smooth_edges", plain)
@@ -993,6 +1037,18 @@ func _ask_gpu() -> void:
 	_fit_window()
 
 
+## Did the smaller picture pay off? If not, the sharpness comes back for good.
+func _judge(mean: float) -> bool:
+	var before := _mean_before
+	_mean_before = 0.0
+	if before == 0.0 or mean <= before * 0.88:
+		return false
+	_auto_share = _share_before
+	_share_helps = false
+	_fit_window()
+	return true
+
+
 ## Lowers the picture's cost when the machine cannot keep up. Far behind, it takes several steps at once.
 func _watch_performance() -> void:
 	# The engine caps the time it reports at 8 ticks, so below 8 FPS its own number is wrong.
@@ -1010,14 +1066,22 @@ func _watch_performance() -> void:
 	_frames = 0
 	var size_ := get_window().size
 	hud.speed_text = "%d FPS · %d×%d · %s" % [roundi(1.0 / mean), size_.x, size_.y, _gpu] if _show_speed or mean > 1.0 / 25.0 else ""
-	if mean < 1.0 / 48.0 or auto_play or (_auto_step == 3 and _auto_share == SHARES.size() - 1):
+	if auto_play:
 		return
-	if mean > 1.0 / 30.0:
-		_lighten()
-		_auto_share = mini(_auto_share + 2, SHARES.size() - 1)
-	elif _auto_step < 3:
-		_auto_step += 1
-		arena.lighten(_auto_step)
+	if _judge(mean):
+		return
+	if mean < 1.0 / 48.0:
+		return
+	if _auto_step < 3:
+		if mean > 1.0 / 30.0:
+			_lighten()
+		else:
+			_auto_step += 1
+			arena.lighten(_auto_step)
+	elif _share_helps and _auto_share < SHARES.size() - 1:
+		_mean_before = mean
+		_share_before = _auto_share
+		_auto_share = mini(_auto_share + (2 if mean > 1.0 / 30.0 else 1), SHARES.size() - 1)
 	else:
-		_auto_share += 1
+		return
 	_fit_window()

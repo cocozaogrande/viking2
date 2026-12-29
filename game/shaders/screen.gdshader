@@ -9,6 +9,8 @@ uniform vec2 sun_at = vec2(0.5);
 uniform float rays = 0.0;
 uniform vec2 centre = vec2(0.5, 0.45);
 
+uniform float warmth = 1.0;
+uniform float fade = 0.0;  // the black shore is nearly without colour, except for blood and fire
 uniform bool smooth_edges = false;  // stands in for multisampling on slow machines
 
 float luma(vec2 uv) {
@@ -59,8 +61,9 @@ void fragment() {
 	float g = dot(c, vec3(0.3, 0.59, 0.11));
 	c = mix(c, vec3(g), wounded * 0.2);
 	c = mix(vec3(g), c, 0.86);
+	c = mix(c, vec3(g) * vec3(0.98, 1.0, 1.03), fade * (1.0 - smoothstep(0.10, 0.30, c.r - c.b) * smoothstep(0.03, 0.12, c.r - c.g)));
 	// Gentle grade: cool shadows, warm lights.
-	c = mix(c * vec3(0.94, 1.0, 1.08), c * vec3(1.05, 1.0, 0.94), smoothstep(0.1, 0.7, g));
+	c = mix(c * vec3(0.94, 1.0, 1.08), c * mix(vec3(1.0), vec3(1.05, 1.0, 0.94), warmth), smoothstep(0.1, 0.7, g));
 	float r = length((SCREEN_UV - 0.5) * vec2(1.05, 1.0));
 	c *= 1.0 - smoothstep(0.38, 0.86, r) * 0.55;
 	c = mix(c, vec3(0.32, 0.02, 0.01), wounded * smoothstep(0.42, 0.85, r) * 0.55);

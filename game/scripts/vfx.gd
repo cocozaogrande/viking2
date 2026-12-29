@@ -4,6 +4,7 @@ extends Node3D
 
 const TRAIL := 14
 
+var ground := Color(0.42, 0.36, 0.30, 0.34)  # what feet and falls throw up
 var _pools := {}
 var _rings: Array[MeshInstance3D] = []
 var _ring_next := 0
@@ -144,7 +145,7 @@ func chips(pos: Vector3, dir: Vector3, power := 1.0) -> void:
 
 
 func dust(pos: Vector3, power := 1.0) -> void:
-	_emit("dust", pos + Vector3(0, 0.08, 0), Vector3.UP, 80.0, 1.3 * power, Color(0.42, 0.36, 0.30, 0.34), power)
+	_emit("dust", pos + Vector3(0, 0.08, 0), Vector3.UP, 80.0, 1.3 * power, ground, power)
 
 
 func breath(pos: Vector3, dir: Vector3) -> void:

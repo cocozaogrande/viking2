@@ -419,3 +419,28 @@ func _matches() -> void:
 	game.menus.leave.emit()
 	await frames(5)
 	check(game.phase == game.Phase.ATTRACT and game.menus.current() == "main", "leaving returns to the menu")
+	# Every arena can be chosen, for a duel and for training, and all share the flat ring.
+	check(Settings.DEFAULTS.arena != ArenaThemes.ORDER.find("fjord"), "the fjord is not the first arena")
+	var kept: int = Settings.values.arena
+	for i in ArenaThemes.ORDER.size():
+		var t := Time.get_ticks_msec()
+		Settings.values.arena = (kept + i + 1) % 4
+		Settings.changed.emit()
+		await frames(3)
+		print("arena %s stands after %d ms" % [game.arena.kind, Time.get_ticks_msec() - t])
+		check(game.arena.kind == ArenaThemes.current(), "arena changes behind the menu")
+		check(game.arena.height(9, 9) == 0.0 and game.arena.height(-16, 0) == 0.0, "the ring is flat")
+		check(tr("arena_" + game.arena.kind) != "arena_" + game.arena.kind, "the arena has a name")
+		var here: Arena = game.arena
+		game.menus.play.emit(["duel", "training"][i % 2], "kari")
+		await frames(30)
+		check(game.arena == here and game.phase != game.Phase.ATTRACT, "the fight starts in the chosen arena")
+		game.menus.leave.emit()
+		await frames(3)
+	check(Settings.values.arena == kept, "all four were tried")
+	# Fewer pixels are only kept when they buy frames.
+	game._auto_step = 3
+	game._share_before = 0
+	game._auto_share = 1
+	game._mean_before = 0.050
+	check(game._judge(0.049) and game._auto_share == 0 and not game._share_helps, "a smaller picture that does not help is undone")

@@ -14,6 +14,11 @@ BACK,Voltar,Back
 FIGHT,Lutar,Fight
 CHOOSE,Escolha seu guerreiro,Choose your warrior
 DIFFICULTY,Dificuldade,Difficulty
+ARENA,Arena,Arena
+arena_snow,Campo Nevado,Snowfield
+arena_forest,Bosque de Outono,Autumn Wood
+arena_shore,Costa Sombria,Dark Shore
+arena_fjord,Fiorde,Fjord
 ROUNDS,Vitórias para vencer,Rounds to win
 aprendiz,Aprendiz,Apprentice
 guerreiro,Guerreiro,Warrior

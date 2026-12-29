@@ -54,3 +54,5 @@
   and lips of the base mesh are closed first, and the faces that fold inward are dropped, or the outline pass paints them black.
 - Four blend shapes, `blink`, `anger`, `pain` and `shout`, live on a separate small mesh so the body does not pay for them.
   `FighterView._express` picks them from the fight state.
+
+- **Arenas are looks, not rules.** `arena_themes.gd` holds sun, sky, ground and weather for snow, forest, shore and fjord. The ring, the fence and the four rocks are identical, so the core and the balance stay untouched. Snow is the default, the fjord comes last. All new textures are generated in this repository.

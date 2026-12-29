@@ -32,7 +32,7 @@ func _ready() -> void:
 		game._auto_share = 4
 		game._fit_window()
 		game._process(0.001)
-	var groups := {"all": [], "screen pass": [game._screen], "hud": [game.hud], "fighters": game.views, "crowd": a._crowd, "mist": a._banks, "lights": a._lights, "grass": a._grass[0] + a._grass[1], "snow": [a._snow, a._embers]}
+	var groups := {"all": [], "screen pass": [game._screen], "hud": [game.hud], "fighters": game.views, "crowd": a._crowd, "mist": a._banks, "lights": a._lights, "grass": a._grass[0] + a._grass[1], "snow": a._live}
 	for n in a.get_children():
 		var key := ""
 		if n is MultiMeshInstance3D and not n in groups["grass"]:

@@ -1,4 +1,4 @@
-"""Packs the pictures of scenes/bake.gd into game textures. usage: pack_bake.py <picture dir> <tex dir>
+"""Packs the pictures of scenes/bake.gd into game textures. usage: pack_bake.py <picture dir> <tex dir> <arena>
 
 The cube faces become a backdrop of two halves, 4096 x 1024 each. Rows run from 90 degrees up to 8 degrees below the horizon and
 are packed toward the horizon; the sky shader undoes the same formula."""
@@ -7,7 +7,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-src, out = sys.argv[1:3]
+src, out, arena = sys.argv[1:4]
 face = {k: np.asarray(Image.open(f"{src}/{k}.png").convert("RGB")).astype(np.float32) for k in ("px", "nx", "pz", "nz", "py", "ny")}
 N = face["px"].shape[0]
 # direction, up, as given to look_at; right is direction x up
@@ -35,6 +35,6 @@ for half in range(2):
         fx, fy = (x - x0)[:, None], (y - y0)[:, None]
         p = face[k]
         img[m] = (p[y0, x0] * (1 - fx) + p[y0, x0 + 1] * fx) * (1 - fy) + (p[y0 + 1, x0] * (1 - fx) + p[y0 + 1, x0 + 1] * fx) * fy
-    Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8)).save(f"{out}/backdrop_{half}.png")
+    Image.fromarray(np.clip(img + 0.5, 0, 255).astype(np.uint8)).save(f"{out}/{arena}_backdrop_{half}.png")
 for k in ("near", "wide"):
-    Image.open(f"{src}/{k}.png").convert("RGB").resize((2048, 2048), Image.BOX).save(f"{out}/field_{k}.png")
+    Image.open(f"{src}/{k}.png").convert("RGB").resize((2048, 2048), Image.BOX).save(f"{out}/{arena}_field_{k}.png")

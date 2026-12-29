@@ -1,13 +1,15 @@
 class_name Arena
 extends Node3D
-## The hazelled field by the fjord. Everything that can block the camera stays outside its reach.
+## The hazelled field and the land around it, in one of the looks of ArenaThemes. Everything that can block the camera stays outside its reach.
 
 const TORCHES := 6
 const LAND_SPAN := 880.0
 const SECTORS := 8
 ## Everything beyond this distance is one painted backdrop, see scenes/bake.gd.
-const NEAR := 60.0
-const SUN := Vector3(0.80, 0.27, -0.54)
+var near := 60.0
+var sun := Vector3.UP
+var kind := ""
+var theme := {}
 
 var _noise := FastNoiseLite.new()
 var _sun := DirectionalLight3D.new()
@@ -17,8 +19,12 @@ var _grass: Array[Array] = [[], []]
 var _land := PackedByteArray()
 var _crowd: Array[Node3D] = []
 var _stones: Array[MultiMeshInstance3D] = []
-var _embers: CPUParticles3D
-var _snow: CPUParticles3D
+var _live: Array[Node3D] = []  # moving extras, kept out of the baked pictures
+var _placed: Array[MeshInstance3D] = []
+var _afloat: Array[MeshInstance3D] = []
+var _prints: MultiMesh
+var _print_next := 0
+var _shown_quality := -1
 var _props: Node3D
 var _time := 0.0
 var _banks: Array[MeshInstance3D] = []
@@ -33,6 +39,11 @@ const ROCKS := [[7.0, 3.6, 1.7, 1.4], [-7.0, -3.6, 1.7, 1.4], [-6.6, 4.4, 1.4, 2
 
 
 func _ready() -> void:
+	kind = ArenaThemes.current()
+	theme = ArenaThemes.ALL[kind]
+	near = theme.near
+	sun = theme.sun
+	FighterMaterials.shadow(sun, theme.shade, theme.shade_alpha)
 	_land = FileAccess.get_file_as_bytes("res://assets/landscape.bin")
 	_noise.seed = 793
 	_noise.frequency = 0.012
@@ -40,7 +51,8 @@ func _ready() -> void:
 	_props = load("res://assets/props.glb").instantiate()
 	_sky()
 	_ground()
-	_water()
+	if theme.water:
+		_water()
 	_build()
 	_platforms()
 	_plants()
@@ -48,8 +60,12 @@ func _ready() -> void:
 	_mist()
 	_weather()
 	_props.free()
+	if stage == "":
+		_merge_props()
 	apply_quality()
-	Settings.changed.connect(apply_quality)
+	Settings.changed.connect(func() -> void:
+		if Settings.values.quality != _shown_quality:
+			apply_quality())
 
 
 func _tex(name: String) -> Texture2D:
@@ -59,6 +75,10 @@ func _tex(name: String) -> Texture2D:
 func height(x: float, z: float) -> float:
 	if x * x + z * z < 17.0 * 17.0:
 		return 0.0
+	if stage == "far" and kind == "shore" and x * x + z * z < near * near:
+		return -8.0  # or the backdrop would show this shore again behind the real one
+	if kind != "fjord":
+		return ArenaThemes.height(kind, _noise, x, z)
 	# Bilinear lookup in the carved land, see tools/assets/build_landscape.py.
 	var u := clampf((x / LAND_SPAN + 0.5) * 511.0, 0.0, 510.99)
 	var v := clampf((z / LAND_SPAN + 0.5) * 511.0, 0.0, 510.99)
@@ -74,26 +94,29 @@ func _sky() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/sky.gdshader")
 	m.set_shader_parameter("noise", _tex("splat"))
-	m.set_shader_parameter("sun_dir", SUN)
+	m.set_shader_parameter("sun_dir", sun)
+	m.set_shader_parameter("gain", theme.get("gain", 2.0))
+	for k: String in theme.sky:
+		m.set_shader_parameter(k, theme.sky[k])
 	if stage == "":
 		m.set_shader_parameter("painted", true)
-		m.set_shader_parameter("west", _tex("backdrop_0"))
-		m.set_shader_parameter("east", _tex("backdrop_1"))
+		m.set_shader_parameter("west", _tex(kind + "_backdrop_0"))
+		m.set_shader_parameter("east", _tex(kind + "_backdrop_1"))
 	var sky := Sky.new()
 	sky.sky_material = m
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 1.55
+	_env.ambient_light_energy = theme.ambient
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_env.tonemap_exposure = 1.15
 	_env.tonemap_white = 5.0
 	_env.fog_enabled = true
-	_env.fog_light_color = Color(0.42, 0.48, 0.58)
+	_env.fog_light_color = theme.fog
 	_env.fog_sun_scatter = 0.12
-	_env.fog_density = 0.0021
+	_env.fog_density = theme.fog_density
 	_env.fog_aerial_perspective = 0.35
 	_env.fog_sky_affect = 0.0
 	_env.glow_enabled = true
@@ -104,9 +127,9 @@ func _sky() -> void:
 	we.environment = _env
 	add_child(we)
 	add_child(_sun)
-	_sun.look_at_from_position(SUN * 10.0, Vector3.ZERO)
-	_sun.light_color = Color(1.0, 0.74, 0.50)
-	_sun.light_energy = 2.1
+	_sun.look_at_from_position(sun * 10.0, Vector3.ZERO)
+	_sun.light_color = theme.sun_color
+	_sun.light_energy = theme.sun_energy
 	_sun.shadow_opacity = 0.88
 	_sun.shadow_blur = 1.6
 	_sun.shadow_bias = 0.03
@@ -115,28 +138,33 @@ func _sky() -> void:
 	var rim := DirectionalLight3D.new()
 	add_child(rim)
 	rim.look_at_from_position(Vector3(-0.6, 0.7, 0.8) * 10.0, Vector3.ZERO)
-	rim.light_color = Color(0.55, 0.70, 1.0)
-	rim.light_energy = 0.55
+	rim.light_color = theme.rim
+	rim.light_energy = theme.get("rim_energy", 0.55)
 	rim.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 
 
 func _ground() -> void:
 	var radii: Array[float] = []
 	var r := 0.0
-	while r < (NEAR + 3.0 if stage == "" else 432.0):
+	while r < (near + 3.0 if stage == "" else 432.0):
 		radii.append(r)
 		r += 1.8 if r < 26.0 else r * 0.031
 	var m := ShaderMaterial.new()
 	if stage == "":
 		m.shader = load("res://shaders/field.gdshader")
-		for t: String in ["field_near", "field_wide", "mud_a"]:
-			m.set_shader_parameter(t, _tex(t))
+		for t: String in ["field_near", "field_wide"]:
+			m.set_shader_parameter(t, _tex(kind + "_" + t))
+		m.set_shader_parameter("mud_a", _tex("mud_a"))
+		m.set_shader_parameter("splat", _tex("splat"))
+		m.set_shader_parameter("tone", theme.field)
+		m.set_shader_parameter("wisps", theme.wisps)
 		_ring([0.0, 8.0, 16.2], 0, 48, 48, m)
 		for k in SECTORS:
 			_ring(radii.slice(9), k * 96 / SECTORS, 96 / SECTORS, 96, m)
 		return
-	m.shader = load("res://shaders/terrain.gdshader")
-	for t: String in ["mud_a", "mud_n", "grass_a", "grass_n", "rock_a", "rock_n", "splat", "land_n"]:
+	m.shader = load("res://shaders/%s.gdshader" % ("land" if theme.look else "terrain"))
+	m.set_shader_parameter("look", theme.look)
+	for t: String in ["mud_a", "mud_n", "grass_a", "rock_a", "rock_n", "splat"] + (["litter"] if theme.look else ["grass_n", "land_n"]):
 		m.set_shader_parameter(t, _tex(t))
 	# The inner disc is one piece, the rest is split so that what is behind the camera costs nothing.
 	_ring(radii.slice(0, 16), 0, 96, 96, m)
@@ -153,7 +181,12 @@ func _ring(radii: Array, first: int, count: int, sides: int, m: Material) -> voi
 		for i in count + 1:
 			var t := TAU * (first + i) / sides
 			pos.append(Vector3(a * sin(t), height(a * sin(t), a * cos(t)), a * cos(t)))
-			nrm.append(Vector3.UP)  # the shader reads the real one from the baked map
+			if theme.look and stage != "" and a > 17.0:
+				var e := maxf(0.4, a * 0.012)
+				var p := pos[-1]
+				nrm.append(Vector3(height(p.x - e, p.z) - height(p.x + e, p.z), 2.0 * e, height(p.x, p.z - e) - height(p.x, p.z + e)).normalized())
+			else:
+				nrm.append(Vector3.UP)  # the fjord's shader reads the real one from the baked map
 	var row := count + 1
 	for i in radii.size() - 1:
 		for j in count:
@@ -178,11 +211,11 @@ func _water() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(900, 900)
 	node.mesh = plane
-	node.position = Vector3(SUN.x, 0, SUN.z) * 420.0 + Vector3(0, -1.7, 0)
+	node.position = Vector3(sun.x, 0, sun.z) * 420.0 + Vector3(0, -1.7, 0)
 	if stage == "":
 		var disc := CylinderMesh.new()
-		disc.top_radius = NEAR + 2.0
-		disc.bottom_radius = NEAR + 2.0
+		disc.top_radius = near + 2.0
+		disc.bottom_radius = near + 2.0
 		disc.height = 0.01
 		disc.radial_segments = 48
 		disc.cap_bottom = false
@@ -192,6 +225,8 @@ func _water() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/water.gdshader")
 	m.set_shader_parameter("waves", _tex("water_n"))
+	m.set_shader_parameter("splat", _tex("splat"))
+	m.set_shader_parameter("rough_sea", 1.0 if kind == "shore" else 0.0)
 	node.material_override = m
 	add_child(node)
 
@@ -205,6 +240,10 @@ func _material(name: String) -> Material:
 		stone.set_shader_parameter("rock_a", _tex("stone_a"))
 		stone.set_shader_parameter("rock_n", _tex("stone_n"))
 		stone.set_shader_parameter("splat", _tex("splat"))
+		stone.set_shader_parameter("cap", theme.cap)
+		stone.set_shader_parameter("cap_low", theme.cap_low)
+		stone.set_shader_parameter("bright", theme.stone)
+		stone.set_shader_parameter("foot", theme.foot)
 		_materials[name] = stone
 		return stone
 	var m := StandardMaterial3D.new()
@@ -236,8 +275,9 @@ func _put(name: String, at: Vector3, yaw := 0.0, size := 1.0) -> MeshInstance3D:
 	n.position = at
 	n.rotation.y = yaw
 	n.scale = Vector3.ONE * size
-	n.visible = stage != "" or Vector2(at.x, at.z).length() < NEAR
+	n.visible = stage != "" or Vector2(at.x, at.z).length() < near
 	add_child(n)
+	_placed.append(n)
 	return n
 
 
@@ -279,14 +319,21 @@ func _build() -> void:
 		l.light_specular = 0.6
 		add_child(l)
 		_lights.append(l)
-	var hall := atan2(-SUN.x, -SUN.z)
-	_put("longhall", _on_ground(hall - 0.28, 40.0, 0.2), hall - 0.75 + PI)
-	_put("longhall", _on_ground(hall + 0.62, 52.0, 0.3), hall + 1.25 + PI, 0.8)
-	var sea := atan2(SUN.x, SUN.z)
-	var ship := _put("longship", Vector3(sin(sea - 0.42), 0, cos(sea - 0.42)) * 43.0 + Vector3(0, -2.1, 0), sea + 0.55)
-	ship.rotation.z = 0.06
-	var ship2 := _put("longship", Vector3(sin(sea + 0.33), 0, cos(sea + 0.33)) * 74.0 + Vector3(0, -2.3, 0), sea + 1.9)
-	ship2.rotation.z = -0.03
+	var hall := atan2(-sun.x, -sun.z)
+	var sea := atan2(sun.x, sun.z)
+	match kind:
+		"fjord":
+			_put("longhall", _on_ground(hall - 0.28, 40.0, 0.2), hall - 0.75 + PI)
+			_put("longhall", _on_ground(hall + 0.62, 52.0, 0.3), hall + 1.25 + PI, 0.8)
+			var ship := _put("longship", Vector3(sin(sea - 0.42), 0, cos(sea - 0.42)) * 43.0 + Vector3(0, -2.1, 0), sea + 0.55)
+			ship.rotation.z = 0.06
+			var ship2 := _put("longship", Vector3(sin(sea + 0.33), 0, cos(sea + 0.33)) * 74.0 + Vector3(0, -2.3, 0), sea + 1.9)
+			ship2.rotation.z = -0.03
+		"shore":
+			# One under sail in front of the cliffs, where the first camera looks, and others toward the open sea.
+			_sail(_put("longship", Vector3(sin(hall + 0.45), 0, cos(hall + 0.45)) * 49.0 + Vector3(0, -2.4, 0), hall + 2.1, 1.35))
+			_sail(_put("longship", Vector3(sin(sea - 0.35), 0, cos(sea - 0.35)) * 52.0 + Vector3(0, -2.3, 0), sea + 0.9, 1.15))
+			_sail(_put("longship", Vector3(sin(sea + 0.55), 0, cos(sea + 0.55)) * 96.0 + Vector3(0, -2.3, 0), sea + 1.9, 1.2))
 	var random := RandomNumberGenerator.new()
 	random.seed = 1013
 	for i in 5:
@@ -294,10 +341,10 @@ func _build() -> void:
 		_put("runestone", _on_ground(a, 21.5 + (i % 2) * 2.0, 0.05), a + PI + random.randf_range(-0.2, 0.2), random.randf_range(0.9, 1.25))
 	for i in 46:
 		var a := random.randf() * TAU
-		var r := random.randf_range(23.0, 75.0)
+		var r := random.randf_range(23.0, 75.0 if kind != "shore" else 38.0)
 		var at := _on_ground(a, r, 0.3)
-		if at.y > -3.5:
-			var n := _put(["rock_a", "rock_b", "rock_c"][i % 3], at, random.randf() * TAU, random.randf_range(0.5, 2.4))
+		if at.y > (-3.5 if kind != "shore" else -5.0):
+			var n := _put(["rock_a", "rock_b", "rock_c"][i % 3], at, random.randf() * TAU, random.randf_range(0.5, 2.4) * (1.0 if kind != "shore" else 1.5))
 			n.rotation.x = random.randf_range(-0.25, 0.25)
 	for i in 4:
 		var a := TAU * i / 4 + 0.6
@@ -325,27 +372,87 @@ func _build() -> void:
 		add_child(b)
 
 
-## Onlookers are frozen copies of the fighters, so they cost no animation.
+## Onlookers are frozen copies of the fighters, so they cost no animation. Whole groups of them are one mesh:
+## the browser's price is per draw, not per triangle.
 func seat_crowd(poses: Array[Dictionary]) -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 865
+	var parts: Array[Array] = [[], []]
 	for i in 14:
 		var a := TAU * (i + random.randf_range(-0.28, 0.28)) / 14.0
 		var source: Dictionary = poses[i % poses.size()]
-		var group := Node3D.new()
+		var stand := Transform3D(Basis(Vector3.UP, a + PI + random.randf_range(-0.3, 0.3)).scaled(Vector3.ONE * random.randf_range(0.93, 1.03)), _on_ground(a, random.randf_range(17.9, 19.0)))
 		for part: Dictionary in source.parts:
-			var n := MeshInstance3D.new()
-			n.mesh = part.mesh
-			n.transform = part.at
-			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for s: int in part.materials.size():
-				n.set_surface_override_material(s, part.materials[s])
-			group.add_child(n)
-		group.position = _on_ground(a, random.randf_range(17.9, 19.0))
-		group.rotation.y = a + PI + random.randf_range(-0.3, 0.3)
-		group.scale = Vector3.ONE * random.randf_range(0.93, 1.03)
+				parts[i % 2].append([part.mesh, s, stand * (part.at as Transform3D), part.materials[s]])
+	for half in 2:
+		var group := Node3D.new()
 		add_child(group)
+		_merge(parts[half], group)
 		_crowd.append(group)
+
+
+## Joins still meshes by material and direction. Each part is [mesh, surface, place, material].
+func _merge(parts: Array, to: Node3D) -> void:
+	var tools := {}
+	for p: Array in parts:
+		var at: Vector3 = p[2].origin
+		var mat: Material = p[3]
+		var key := [mat, int((atan2(at.x, at.z) / TAU + 0.5) * 4.0) % 4]
+		if not tools.has(key):
+			tools[key] = SurfaceTool.new()
+		tools[key].append_from(p[0], p[1], p[2])
+	for key: Array in tools:
+		var n := MeshInstance3D.new()
+		n.mesh = tools[key].commit()
+		n.material_override = key[0]
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		to.add_child(n)
+
+
+func _merge_props() -> void:
+	var parts := []
+	for n in _placed:
+		if n in _afloat:
+			continue
+		if n.visible:
+			for s in n.mesh.get_surface_count():
+				parts.append([n.mesh, s, n.transform, n.get_surface_override_material(s)])
+		n.queue_free()
+		remove_child(n)
+	_placed.clear()
+	_merge(parts, self)
+
+
+## A bellied, weathered sail under the yard.
+func _sail(ship: MeshInstance3D) -> void:
+	_afloat.append(ship)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const N := 10
+	for j in N + 1:
+		for i in N + 1:
+			var u := i / float(N)
+			var v := j / float(N)
+			var ragged := 0.35 * sin(i * 2.7) * v * v
+			st.set_uv(Vector2(u * 3.0, v * 3.0))
+			st.set_color(Color.WHITE * ((0.13 if i % 4 < 2 else 0.20) * (0.8 + 0.4 * sin(v * PI))))
+			st.add_vertex(Vector3((u - 0.5) * 7.3 * (1.0 - 0.06 * v), 7.55 - 5.4 * v - ragged, 0.45 + 1.7 * sin(PI * minf(1.0, v * 0.85)) * (0.55 + 0.45 * sin(PI * u))))
+	for j in N:
+		for i in N:
+			var p := j * (N + 1) + i
+			for k: int in [p, p + 1, p + N + 1, p + 1, p + N + 2, p + N + 1]:
+				st.add_index(k)
+	st.generate_normals()
+	var n := MeshInstance3D.new()
+	n.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex("wool_a")
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 1.0
+	n.mesh.surface_set_material(0, m)
+	ship.add_child(n)
 
 
 func _foliage(texture: String, values: Dictionary) -> ShaderMaterial:
@@ -453,32 +560,35 @@ func _spruce(random: RandomNumberGenerator) -> ArrayMesh:
 func _plants() -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = 1066
-	var kinds: Array[ArrayMesh] = [_spruce(random), _spruce(random)]
-	var near: Array[Array] = [[], []]
-	var near_tints: Array[Array] = [[], []]
-	for i in 6600:
-		var a := random.randf() * TAU
-		var r := 31.0 + pow(random.randf(), 0.8) * 270.0
-		var at := _on_ground(a, r, 0.25)
-		var steep := absf(height(at.x + 2.0, at.z) - height(at.x - 2.0, at.z)) + absf(height(at.x, at.z + 2.0) - height(at.x, at.z - 2.0))
-		# Trees keep to groves near the field, close up into forest on the slopes and stop at the tree line.
-		var grove := _noise.get_noise_2d(at.x * 2.0 + 50.0, at.z * 2.0)
-		if at.y < 0.5 or at.y > 62.0 + 26.0 * grove or steep > 5.2 or grove < lerpf(0.16, -0.32, smoothstep(34.0, 95.0, r)):
-			continue
-		var h := random.randf_range(8.0, 16.5) * lerpf(1.0, 0.62, smoothstep(30.0, 80.0, at.y))
-		var stand := Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h, h, h) * Vector3(random.randf_range(0.9, 1.25), 1, random.randf_range(0.9, 1.25))), at)
-		var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 1.0, 0.72), random.randf()) * random.randf_range(0.65, 1.15)
-		if r >= NEAR and stage == "":
-			continue
-		if r < NEAR or stage == "far":
-			near[i % 2].append(stand)
-			near_tints[i % 2].append(tint)
-	for k in 2:
-		var spots: Array[Transform3D] = []
-		var tints: Array[Color] = []
-		spots.assign(near[k])
-		tints.assign(near_tints[k])
-		_scatter(kinds[k], spots, tints)
+	if kind == "fjord":
+		var kinds: Array[ArrayMesh] = [_spruce(random), _spruce(random)]
+		var stands: Array[Array] = [[], []]
+		var stand_tints: Array[Array] = [[], []]
+		for i in 6600:
+			var a := random.randf() * TAU
+			var r := 31.0 + pow(random.randf(), 0.8) * 270.0
+			var at := _on_ground(a, r, 0.25)
+			var steep := absf(height(at.x + 2.0, at.z) - height(at.x - 2.0, at.z)) + absf(height(at.x, at.z + 2.0) - height(at.x, at.z - 2.0))
+			# Trees keep to groves near the field, close up into forest on the slopes and stop at the tree line.
+			var grove := _noise.get_noise_2d(at.x * 2.0 + 50.0, at.z * 2.0)
+			if at.y < 0.5 or at.y > 62.0 + 26.0 * grove or steep > 5.2 or grove < lerpf(0.16, -0.32, smoothstep(34.0, 95.0, r)):
+				continue
+			var h := random.randf_range(8.0, 16.5) * lerpf(1.0, 0.62, smoothstep(30.0, 80.0, at.y))
+			var stand := Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h, h, h) * Vector3(random.randf_range(0.9, 1.25), 1, random.randf_range(0.9, 1.25))), at)
+			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 1.0, 0.72), random.randf()) * random.randf_range(0.65, 1.15)
+			if r >= near and stage == "":
+				continue
+			if r < near or stage == "far":
+				stands[i % 2].append(stand)
+				stand_tints[i % 2].append(tint)
+		for k in 2:
+			var spots: Array[Transform3D] = []
+			var tints: Array[Color] = []
+			spots.assign(stands[k])
+			tints.assign(stand_tints[k])
+			_scatter(kinds[k], spots, tints)
+	elif kind == "forest":
+		_wood(random)
 
 	var tuft := _crossed(2, 1.0).commit()
 	tuft.surface_set_material(0, _foliage("tuft", {"sway": 0.20, "gust": 0.30, "root": 0.40}))
@@ -490,12 +600,110 @@ func _plants() -> void:
 			var r := 12.2 + pow(random.randf(), 1.35) * 27.0
 			var at := _on_ground(a, r, 0.03)
 			var patch := _noise.get_noise_2d(at.x * 9.0, at.z * 9.0 + 300.0)
-			if at.y < -0.7 or patch < -0.12 or (r < 14.5 and random.randf() < 0.55):
+			if random.randf() > theme.grass or at.y < -0.7 or patch < -0.12 or (r < 14.5 and random.randf() < 0.55):
 				continue
 			var h := random.randf_range(0.20, 0.42) * (0.55 if r < 14.5 else 1.0) * (1.0 + patch)
 			spots.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h * 1.5, h, h * 1.5)), at))
-			tints.append(Color(0.50, 0.55, 0.42).lerp(Color(0.72, 0.62, 0.45), clampf(random.randf() * 0.7 + patch, 0.0, 1.0)) * random.randf_range(0.6, 1.05))
+			tints.append((theme.grass_a as Color).lerp(theme.grass_b, clampf(random.randf() * 0.7 + patch, 0.0, 1.0)) * random.randf_range(0.6, 1.05))
 		_grass[layer] = _scatter(tuft, spots, tints, 46.0)
+
+
+## Tall trunks with autumn crowns, closer together the farther out, and brush between them.
+func _wood(random: RandomNumberGenerator) -> void:
+	var kinds: Array[ArrayMesh] = [_beech(random), _beech(random), _beech(random)]
+	var spots: Array[Array] = [[], [], []]
+	var tints: Array[Array] = [[], [], []]
+	for i in 1500:
+		var a := random.randf() * TAU
+		var r := 23.5 + pow(random.randf(), 0.75) * 135.0
+		var at := _on_ground(a, r, 0.15)
+		var h := random.randf_range(15.0, 24.0)
+		if stage == "" and r >= near:
+			continue
+		var free := true
+		for s in spots:
+			for t: Transform3D in s:
+				if t.origin.distance_squared_to(at) < (14.0 if r < 60.0 else 7.0):
+					free = false
+		if not free:
+			continue
+		spots[i % 3].append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h, h, h)), at))
+		tints[i % 3].append(Color.WHITE * random.randf_range(0.75, 1.1))
+	for k in 3:
+		var at: Array[Transform3D] = []
+		var tint: Array[Color] = []
+		at.assign(spots[k])
+		tint.assign(tints[k])
+		_scatter(kinds[k], at, tint)
+	var bush := _crossed(3, 0.62).commit()
+	bush.surface_set_material(0, _foliage("bush", {"sway": 0.05, "root": 0.45}))
+	var at: Array[Transform3D] = []
+	var tint: Array[Color] = []
+	for i in 520:
+		var r := 21.5 + pow(random.randf(), 0.8) * 100.0
+		var p := _on_ground(random.randf() * TAU, r, 0.25)
+		var h := random.randf_range(0.9, 2.3)
+		if stage == "" and r >= near:
+			continue
+		at.append(Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h * 1.3, h, h * 1.3)), p))
+		tint.append(Color(0.85, 0.95, 0.7).lerp(Color(1.5, 0.95, 0.45), random.randf() * 0.8) * random.randf_range(0.6, 1.0))
+	_scatter(bush, at, tint)
+
+
+## One unit tall: a slightly crooked trunk with a root flare, boughs and clumps of leaves.
+func _beech(random: RandomNumberGenerator) -> ArrayMesh:
+	var lean := Vector3(random.randf_range(-0.02, 0.02), 0, random.randf_range(-0.02, 0.02))
+	var line := func(t: float) -> Vector3: return Vector3(0, t, 0) + lean * sin(t * 5.0)
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var limbs := [[line, 0.021, 0.004, 0.95, 9, 7]]
+	for k in 5:
+		var from: Vector3 = line.call(0.42 + 0.10 * k)
+		var way := Vector3(0, 0.55, 0) + Basis(Vector3.UP, k * 2.4 + random.randf()) * Vector3(1, 0, 0)
+		limbs.append([func(t: float) -> Vector3: return from + way * t * 0.13, 0.008, 0.002, 1.0, 5, 2])
+	var base := 0
+	for limb: Array in limbs:
+		var sides: int = limb[4]
+		var steps: int = limb[5]
+		for j in steps + 1:
+			var t := pow(j / float(steps), 1.7 if steps > 3 else 1.0) * float(limb[3])
+			var c: Vector3 = limb[0].call(t)
+			var w := lerpf(limb[1], limb[2], t) * (1.0 + (0.9 * exp(-t * 45.0) if steps > 3 else 0.0))
+			for i in sides + 1:
+				var a := TAU * i / sides
+				var out := Vector3(sin(a), 0, cos(a))
+				var flare := 1.0 + (0.35 * sin(a * 3.0) * exp(-t * 40.0) if steps > 3 else 0.0)
+				wood.set_normal(out)
+				wood.set_uv(Vector2(i / float(sides) * 2.0, t * 9.0))
+				# Moss climbs the foot of the trunk.
+				wood.set_color(Color(0.62, 0.50, 0.40).lerp(Color(0.45, 0.62, 0.22), exp(-t * 14.0) * (0.55 + 0.45 * sin(a + 1.0))) * 1.25)
+				wood.add_vertex(c + out * w * flare)
+		for j in steps:
+			for i in sides:
+				var p := base + j * (sides + 1) + i
+				for q: int in [p, p + sides + 1, p + 1, p + 1, p + sides + 1, p + sides + 2]:
+					wood.add_index(q)
+		base += (steps + 1) * (sides + 1)
+	wood.generate_tangents()
+	var mesh := wood.commit()
+	mesh.surface_set_material(0, _material("bark"))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 30:
+		var t := random.randf()
+		var y := lerpf(0.46, 0.98, t)
+		var reach := 0.24 * sqrt(sin(PI * clampf(t * 0.85 + 0.12, 0.0, 1.0))) * random.randf_range(0.35, 1.0)
+		var way := Basis(Vector3.UP, random.randf() * TAU) * Vector3(1, 0, 0)
+		var b := Basis.from_euler(Vector3(random.randf_range(-1.2, 1.2), random.randf() * TAU, random.randf() * TAU)) * random.randf_range(0.085, 0.14)
+		for i: int in [0, 1, 2, 0, 2, 3]:
+			var c := Vector2([-1, 1, 1, -1][i], [-1, -1, 1, 1][i])
+			st.set_uv(c * 0.5 + Vector2(0.5, 0.5))
+			st.set_color(Color.WHITE * (0.55 + 0.6 * t) * random.randf_range(0.97, 1.0))
+			st.set_normal((way * 0.6 + Vector3.UP * 0.8).normalized())
+			st.add_vertex(Vector3(0, y, 0) + way * reach + b * Vector3(c.x, c.y, 0))
+	st.commit(mesh)
+	mesh.surface_set_material(1, _foliage("leaves", {"sway": 0.010, "tint": Color(1.0, 0.93, 0.62)}))
+	return mesh
 
 
 ## Small stones trodden out of the ring and lying around the big rocks.
@@ -520,7 +728,7 @@ func _pebbles() -> void:
 	random.seed = 866
 	var spots: Array[Transform3D] = []
 	var tints: Array[Color] = []
-	for i in 260:
+	for i in roundi(260 * theme.stones):
 		var at: Vector3
 		if i < 150:
 			at = _on_ground(random.randf() * TAU, random.randf_range(10.5, 19.0), 0.01)
@@ -551,11 +759,11 @@ func _mist() -> void:
 	for i in 18:
 		var a := TAU * i / 18.0
 		var r := 62.0 + 46.0 * (i % 3)
-		var warm := clampf(sin(a) * SUN.x + cos(a) * SUN.z, 0.0, 1.0)
+		var warm := clampf(sin(a) * sun.x + cos(a) * sun.z, 0.0, 1.0)
 		var n := MeshInstance3D.new()
 		n.mesh = quad
 		var mine := m.duplicate() as StandardMaterial3D
-		mine.albedo_color = Color(0.56, 0.60, 0.68, 0.24).lerp(Color(0.95, 0.62, 0.42, 0.10), warm * warm)
+		mine.albedo_color = (theme.mist as Color).lerp(Color(0.95, 0.62, 0.42, 0.10), warm * warm if kind == "fjord" else 0.0)
 		n.material_override = mine
 		n.scale = Vector3(52.0 + 30.0 * (i % 3), 11.0 + 5.0 * (i % 3), 1)
 		n.position = _on_ground(a, r) + Vector3(0, 2.5, 0)
@@ -588,31 +796,120 @@ func _particles(amount: int, life: float, texture: String, size: float, color: C
 
 
 func _weather() -> void:
-	_embers = _particles(70, 5.0, "glow", 0.045, Color(1.0, 0.45, 0.12), true)
-	_embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-	_embers.emission_ring_axis = Vector3.UP
-	_embers.emission_ring_radius = 13.6
-	_embers.emission_ring_inner_radius = 12.8
-	_embers.emission_ring_height = 0.6
-	_embers.position.y = 2.2
-	_embers.direction = Vector3(0.5, 1, 0.2)
-	_embers.spread = 35.0
-	_embers.gravity = Vector3(0.25, 0.35, 0.1)
-	_embers.initial_velocity_min = 0.3
-	_embers.initial_velocity_max = 1.1
-	_snow = _particles(260, 9.0, "glow", 0.05, Color(0.85, 0.9, 1.0, 0.75), false)
-	_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_snow.emission_box_extents = Vector3(17, 0.5, 17)
-	_snow.position.y = 9.0
-	_snow.direction = Vector3(0.5, -1, 0.2)
-	_snow.spread = 12.0
-	_snow.gravity = Vector3.ZERO
-	_snow.initial_velocity_min = 0.8
-	_snow.initial_velocity_max = 1.4
+	match kind:
+		"snow":
+			_drift(1500, "glow", Color(1.0, 1.0, 1.0, 1.0), {"disc": true, "size": 0.060, "box": Vector3(22, 8, 22), "wind": Vector3(1.3, -1.25, 0.6), "flutter": 0.45})
+			# A few big soft ones close to the eye.
+			_drift(260, "glow", Color(1.0, 1.0, 1.0, 0.9), {"disc": true, "size": 0.075, "wind": Vector3(1.9, -1.5, 0.9), "flutter": 0.6, "box": Vector3(14, 7, 14)})
+			_footprints()
+		"forest":
+			_drift(110, "leaf", Color.WHITE, {"size": 0.13, "wind": Vector3(0.55, -0.75, 0.25), "flutter": 0.7, "tumble": true})
+			_drift(120, "glow", Color(1.0, 0.86, 0.50, 0.65), {"size": 0.030, "wind": Vector3(0.10, 0.05, 0.06), "flutter": 0.9})  # motes in the light
+			_beams()
+		"shore":
+			_drift(420, "glow", Color(0.82, 0.86, 0.90, 0.30), {"size": 0.022, "wind": Vector3(3.2, -7.5, 1.5), "flutter": 0.05, "stretch": Vector3(0.55, 7.0, 1.0)})
+			_birds()
+		_:
+			_drift(260, "glow", Color(0.85, 0.9, 1.0, 0.75), {"disc": true, "size": 0.022, "wind": Vector3(0.5, -1.0, 0.2)})
+	if kind != "fjord":
+		return
+	var embers := _particles(70, 5.0, "glow", 0.045, Color(1.0, 0.45, 0.12), true)
+	embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	embers.emission_ring_axis = Vector3.UP
+	embers.emission_ring_radius = 13.6
+	embers.emission_ring_inner_radius = 12.8
+	embers.emission_ring_height = 0.6
+	embers.position.y = 2.2
+	embers.direction = Vector3(0.5, 1, 0.2)
+	embers.spread = 35.0
+	embers.gravity = Vector3(0.25, 0.35, 0.1)
+	embers.initial_velocity_min = 0.3
+	embers.initial_velocity_max = 1.1
+	_live.append(embers)
+
+
+## A cloud of flakes that costs the processor nothing, see flakes.gdshader. One draw.
+func _drift(amount: int, texture: String, color: Color, values: Dictionary) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/flakes.gdshader")
+	m.set_shader_parameter("tex", _tex(texture))
+	for k: String in values:
+		m.set_shader_parameter(k, values[k])
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var random := RandomNumberGenerator.new()
+	random.seed = amount
+	_swarm(quad, m, amount, func(_i: int) -> Transform3D: return Transform3D(Basis.IDENTITY, Vector3(random.randf(), random.randf(), random.randf())),
+		func(_i: int) -> Color: return color * Color(1, random.randf_range(0.75, 1.0) if texture == "leaf" else 1.0, 1, random.randf_range(0.5, 1.0) if texture != "leaf" else 1.0))
+
+
+func _swarm(mesh: Mesh, m: Material, amount: int, place: Callable, tint: Callable) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = amount
+	for i in amount:
+		mm.set_instance_transform(i, place.call(i))
+		mm.set_instance_color(i, tint.call(i))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = m
+	node.custom_aabb = AABB(Vector3(-70, -5, -70), Vector3(140, 60, 140))
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	_live.append(node)
+	return mm
+
+
+func _beams() -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/beam.gdshader")
+	m.set_shader_parameter("sun", sun)
+	var random := RandomNumberGenerator.new()
+	random.seed = 12
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	_swarm(quad, m, 13, func(i: int) -> Transform3D:
+		var at := _on_ground(TAU * (i + random.randf_range(-0.3, 0.3)) / 13.0, random.randf_range(11.0, 27.0), 0.4)
+		return Transform3D(Basis.from_scale(Vector3(random.randf_range(1.0, 3.2), random.randf_range(17.0, 24.0), 1.0)), at),
+		func(_i: int) -> Color: return Color.WHITE)
+
+
+func _birds() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v: Vector3 in [Vector3(0, 0, 0.16), Vector3(-0.62, 0, -0.10), Vector3(0, 0, -0.10), Vector3(0, 0, 0.16), Vector3(0, 0, -0.10), Vector3(0.62, 0, -0.10), Vector3(0, 0, 0.30), Vector3(-0.05, 0, -0.32), Vector3(0.05, 0, -0.32)]:
+		st.add_vertex(v)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/birds.gdshader")
+	var random := RandomNumberGenerator.new()
+	random.seed = 77
+	_swarm(st.commit(), m, 34, func(_i: int) -> Transform3D: return Transform3D(Basis.IDENTITY, Vector3(random.randf(), random.randf(), random.randf())), func(_i: int) -> Color: return Color.WHITE)
+
+
+func _footprints() -> void:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/footprint.gdshader")
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(0.15, 0.31)
+	_prints = _swarm(plane, m, 110, func(_i: int) -> Transform3D: return Transform3D(Basis.IDENTITY, Vector3(0, -50, 0)), func(_i: int) -> Color: return Color.WHITE)
+
+
+## Leaves a print in the snow. The oldest one goes when there are too many.
+func step(at: Vector3, yaw: float) -> void:
+	if _prints == null or at.y > 0.25 or Vector2(at.x, at.z).length() > 16.0:
+		return
+	for i in _prints.instance_count:
+		if _prints.get_instance_transform(i).origin.distance_squared_to(at) < 0.07:
+			return  # shuffling on the spot does not pile prints up
+	_prints.set_instance_transform(_print_next, Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, 0.006 + 0.00005 * _print_next, at.z)))
+	_print_next = (_print_next + 1) % _prints.instance_count
 
 
 func apply_quality() -> void:
 	var q: int = Settings.values.quality
+	_shown_quality = q
 	var view := get_viewport()
 	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
 	view.scaling_3d_scale = full_scale()
@@ -620,7 +917,6 @@ func apply_quality() -> void:
 	_sun.shadow_enabled = stage != ""
 	FighterMaterials.outline(q > 0)
 	_env.glow_enabled = q > 1
-	_snow.visible = q > 0
 	_show_grass(0, true)
 	for n in _stones:
 		n.visible = true
@@ -628,7 +924,7 @@ func apply_quality() -> void:
 	for i in _lights.size():
 		_lights[i].visible = q > 0 or i % 2 == 0
 	for i in _crowd.size():
-		_crowd[i].visible = q > 0 or i % 2 == 0
+		_crowd[i].visible = q > 0 or i == 0
 
 
 ## The share of the window's pixels the 3D picture gets. Large windows are capped, or a 4K screen would cost nine times 720p.
@@ -645,12 +941,11 @@ func lighten(step: int) -> void:
 		1:
 			_env.glow_enabled = false
 			_show_grass(1, false)
-			_snow.visible = false
 		2:
 			for i in _lights.size():
 				_lights[i].visible = i % 2 == 0
 			for i in _crowd.size():
-				_crowd[i].visible = i % 2 == 0
+				_crowd[i].visible = i == 0
 		3:
 			_show_grass(0, false)
 			for n in _stones:
@@ -715,5 +1010,10 @@ func _platforms() -> void:
 
 func _process(dt: float) -> void:
 	_time += dt
+	for i in _afloat.size():
+		var n := _afloat[i]
+		n.rotation.z = 0.05 * sin(_time * 0.7 + i * 2.0)
+		n.rotation.x = 0.03 * sin(_time * 0.53 + i)
+		n.position.y = -2.35 + 0.22 * sin(_time * 0.61 + i * 1.3)
 	for i in _lights.size():
 		_lights[i].light_energy = 2.4 + 0.5 * sin(_time * 9.0 + i * 2.1) * sin(_time * 5.3 + i) + 0.3 * sin(_time * 17.0 + i * 0.7)

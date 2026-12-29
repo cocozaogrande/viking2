@@ -6,7 +6,7 @@ signal changed
 const PATH := "user://settings.cfg"
 const DEFAULTS := {
 	"language": "pt_BR", "quality": 2, "simple": false, "shake": 1.0, "blur": true, "cinematic": true,
-	"fov": 0.0, "blood": true, "master": 0.9, "music": 0.6, "sfx": 0.9, "touch": 0, "difficulty": 1, "rounds": 2,
+	"fov": 0.0, "blood": true, "master": 0.9, "music": 0.6, "sfx": 0.9, "touch": 0, "difficulty": 1, "rounds": 2, "arena": 0,
 }
 
 var values := DEFAULTS.duplicate()
@@ -30,6 +30,7 @@ func _enter_tree() -> void:
 			values.quality = 1
 	values.quality = clampi(values.quality, 0, 3)
 	values.difficulty = clampi(values.difficulty, 0, 3)
+	values.arena = clampi(values.arena, 0, 3)
 	values.rounds = clampi(values.rounds, 1, 3)
 	TranslationServer.set_locale(values.language)
 

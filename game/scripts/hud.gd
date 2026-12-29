@@ -15,6 +15,10 @@ var help := ""
 var debug_text := ""
 var speed_text := ""  # shown when the game runs slowly, or with F8
 var _since_draw := 0.0
+var _points := PackedVector2Array()
+var _colors := PackedColorArray()
+var _indices := PackedInt32Array()
+var _words: Array[Array] = []
 var _ghost := [100.0, 100.0]
 var _ghost_wait := [0.0, 0.0]
 var _hp := [100.0, 100.0]
@@ -90,8 +94,40 @@ func _text(font: Font, at: Vector2, s: String, size_: int, color: Color, align :
 		at.x -= w / 2.0
 	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
 		at.x -= w
-	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, 6, Color(Look.NIGHT, color.a * 0.75))
-	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size_, color)
+	_words.append([font, size_, at, s, color])
+
+
+# Shapes and words are collected and drawn in as few batches as possible. One draw per bar made the browser's calls for the
+# interface outnumber those for the whole arena.
+
+func _poly(points: PackedVector2Array, color: Color) -> void:
+	var first := _points.size()
+	for p in points:
+		_points.append(p)
+		_colors.append(color)
+	for i in range(1, points.size() - 1):
+		_indices.append_array([first, first + i, first + i + 1])
+
+
+func _disc(at: Vector2, r: float, color: Color) -> void:
+	var ring := PackedVector2Array()
+	for i in 20:
+		ring.append(at + Vector2.from_angle(TAU * i / 20) * r)
+	_poly(ring, color)
+
+
+func _flush() -> void:
+	if _indices:
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _indices, _points, _colors)
+	_points.clear()
+	_colors.clear()
+	_indices.clear()
+	_words.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
+	for t in _words:
+		draw_string_outline(t[0], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[1], 6, Color(Look.NIGHT, t[4].a * 0.75))
+	for t in _words:
+		draw_string(t[0], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[1], t[4])
+	_words.clear()
 
 
 func _bar(x: float, y: float, w: float, h: float, value: float, color: Color, flip: bool, alpha: float, ghost := -1.0) -> void:
@@ -102,7 +138,7 @@ func _bar(x: float, y: float, w: float, h: float, value: float, color: Color, fl
 			return
 		var x0 := x if not flip else x + w - ww
 		var s := slant if not flip else -slant
-		draw_colored_polygon(PackedVector2Array([Vector2(x0, y), Vector2(x0 + ww, y), Vector2(x0 + ww - s, y + h), Vector2(x0 - s, y + h)]), c)
+		_poly(PackedVector2Array([Vector2(x0, y), Vector2(x0 + ww, y), Vector2(x0 + ww - s, y + h), Vector2(x0 - s, y + h)]), c)
 	part.call(1.0, Color(Look.NIGHT, 0.72 * alpha))
 	if ghost >= 0.0:
 		part.call(ghost, Color(0.95, 0.85, 0.65, 0.8 * alpha))
@@ -130,13 +166,13 @@ func _draw() -> void:
 			for a in 4:
 				var d := Vector2.from_angle(a * PI / 2 + 0.785)
 				var n := Vector2(-d.y, d.x)
-				draw_colored_polygon(PackedVector2Array([p + d * 64, p + n * 5, p - n * 5]), c)
-			draw_circle(p, 9, Color(1, 0.85, 0.7, k))
+				_poly(PackedVector2Array([p + d * 64, p + n * 5, p - n * 5]), c)
+			_disc(p, 9, Color(1, 0.85, 0.7, k))
 	if _banner_time > 0.0:
 		var t := _banner_total - _banner_time
 		var a := clampf(t / 0.18, 0, 1) * clampf(_banner_time / 0.35, 0, 1)
 		var y := h * 0.36
-		draw_rect(Rect2(0, y - 66, w, 104 if _banner_sub.is_empty() else 134), Color(Look.NIGHT, 0.5 * a))
+		_poly(PackedVector2Array([Vector2(0, y - 66), Vector2(w, y - 66), Vector2(w, y + (38 if _banner_sub.is_empty() else 68)), Vector2(0, y + (38 if _banner_sub.is_empty() else 68))]), Color(Look.NIGHT, 0.5 * a))
 		_text(Look.title, Vector2(w / 2, y + 12), _banner, 68, Color(Look.BONE, a), HORIZONTAL_ALIGNMENT_CENTER)
 		if _banner_sub:
 			_text(Look.text, Vector2(w / 2, y + 50), _banner_sub, 26, Color(Look.OCHRE, a), HORIZONTAL_ALIGNMENT_CENTER)
@@ -145,6 +181,7 @@ func _draw() -> void:
 		for line in debug_text.split("\n"):
 			_text(Look.text, Vector2(30, y), line, 17, Look.BONE)
 			y += 21
+	_flush()
 
 
 func _draw_fighter(i: int, x: float, flip: bool) -> void:
@@ -172,21 +209,22 @@ func _draw_fighter(i: int, x: float, flip: bool) -> void:
 		var px := (x0 + w * 0.76 + k * 22.0) if not flip else (x0 + w * 0.24 - k * 22.0)
 		var p := Vector2(px, 85)
 		var pts := PackedVector2Array([p + Vector2(0, -8), p + Vector2(6, 0), p + Vector2(0, 8), p + Vector2(-6, 0)])
-		draw_colored_polygon(pts, Color(Look.STEEL if k < f.instinct else Look.NIGHT, a * (1.0 if k < f.instinct else 0.6)))
+		_poly(pts, Color(Look.STEEL if k < f.instinct else Look.NIGHT, a * (1.0 if k < f.instinct else 0.6)))
 	if names[i] == "eirik" and f.shield > 0.0:
 		_bar(x0 + (0.0 if not flip else w * 0.7), 96, w * 0.3, 4, f.shield / 100.0, Color(0.62, 0.47, 0.30), flip, a)
 	for k in 3:  # throwing spears left
 		var q := Vector2(x0 + 8.0 + k * 17.0, 98) if not flip else Vector2(x0 + w - 22.0 - k * 17.0, 98)
 		var on: bool = k < f.spears
 		var c := Color(Look.OCHRE if on else Look.NIGHT, a * (1.0 if on else 0.6))
-		draw_line(q + Vector2(0, 14), q + Vector2(9, 3), c, 2.0, true)
-		draw_colored_polygon(PackedVector2Array([q + Vector2(14, -3), q + Vector2(11.5, 5), q + Vector2(6.5, 1)]), c)
+		_poly(PackedVector2Array([q + Vector2(-0.7, 13.3), q + Vector2(0.7, 14.7), q + Vector2(9.7, 3.7), q + Vector2(8.3, 2.3)]), c)
+		_poly(PackedVector2Array([q + Vector2(14, -3), q + Vector2(11.5, 5), q + Vector2(6.5, 1)]), c)
 	for k in goal:  # rounds won
 		var c := Vector2(x0 + w + 26.0 + k * 24.0, 62) if not flip else Vector2(x0 - 26.0 - k * 24.0, 62)
-		draw_circle(c, 9, Color(Look.NIGHT, 0.75 * a))
-		draw_arc(c, 8, 0, TAU, 24, Color(Look.OCHRE, a), 1.5, true)
+		_disc(c, 9, Color(Look.NIGHT, 0.75 * a))
+		_disc(c, 8.8, Color(Look.OCHRE, a))
+		_disc(c, 7.2, Look.NIGHT if a > 0.99 else Color(Look.NIGHT, a))
 		if k < wins[i]:
-			draw_circle(c, 5.5, Color(Look.OCHRE, a))
+			_disc(c, 5.5, Color(Look.OCHRE, a))
 	# Posture grows from the middle, low on the screen, close to where the eyes are.
 	var posture: float = f.posture / 100.0
 	if posture > 0.02 or f.broken:
