@@ -54,6 +54,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await press('Enter');
   }
   await wait(5000);
+  // The engine draws once per animation frame on the page's only thread, so this is the game's frame rate.
+  const fps = await page.evaluate(() => new Promise((done) => {
+    let n = 0; const t = performance.now();
+    const tick = () => { n++; const d = performance.now() - t; d < 8000 ? requestAnimationFrame(tick) : done(n * 1000 / d); };
+    requestAnimationFrame(tick);
+  }));
+  console.log('fight:', fps.toFixed(1), 'frames per second');
   await page.screenshot({ path: `${out}/4_fight.png` });
   if (!touch) {
     await page.keyboard.down('w'); await wait(2500); await page.keyboard.up('w');

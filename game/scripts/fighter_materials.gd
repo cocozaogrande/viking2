@@ -10,18 +10,21 @@ static func get_material(name: String, fighter: String) -> Material:
 	if not _cache.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/toon.gdshader")
+		m.set_shader_parameter("noise", load("res://assets/tex/splat.png"))
 		if name == "shield_paint":
 			m.set_shader_parameter("paint", load("res://assets/tex/shield_%s.png" % fighter))
 		_cache[key] = m
 	return _cache[key]
 
 
-## The dark outline, drawn as a second pass. Left out on the lowest quality.
+## The passes drawn after the colours: the dark outline, left out on the lowest quality, and the shadow on the ground.
 static func outline(on: bool) -> void:
 	if not _cache.has("ink"):
-		var ink := ShaderMaterial.new()
-		ink.shader = load("res://shaders/ink.gdshader")
-		_cache["ink"] = ink
+		for pass_: Array in [["ink", "ink"], ["shade", "ground_shadow"]]:
+			var m := ShaderMaterial.new()
+			m.shader = load("res://shaders/%s.gdshader" % pass_[1])
+			_cache[pass_[0]] = m
+	_cache["ink"].next_pass = _cache["shade"]
 	for key: String in _cache:
-		if key != "ink":
-			_cache[key].next_pass = _cache["ink"] if on else null
+		if not key in ["ink", "shade"]:
+			_cache[key].next_pass = _cache["ink" if on else "shade"]

@@ -60,6 +60,7 @@ func _ready() -> void:
 	await _menus()
 	await _duel()
 	await _latency()
+	await _slow_frames()
 	await _touch()
 	await _training()
 	await _air_combo()
@@ -163,6 +164,23 @@ func _latency() -> void:
 		worst = maxi(worst, n)
 		check(n <= 6, "%s answers within 100 ms (%d frames)" % [wanted[1], n])
 	print("slowest answer to a key: %d frames" % worst)
+
+
+## A slow machine once got a torso that shook and flew apart, because its springs took one step per drawn frame.
+func _slow_frames() -> void:
+	game.begin("training", "eirik")
+	await frames(170)
+	var v: FighterView = game.views[1]
+	for dt: float in [1.0 / 60, 0.1]:
+		v.reset()
+		var worst := 0.0
+		for i in int(3.0 / dt):
+			if i % 4 == 0:
+				v.flinch(Vector3(0.6, 0, 0.8), 5.0)
+			v.update_view(game._state[1], game._state[0], dt, false)
+			var bend := (v._global["hips"] as Transform3D).basis.get_rotation_quaternion().angle_to((v._global["chest"] as Transform3D).basis.get_rotation_quaternion())
+			worst = maxf(worst, bend)
+		check(worst < 1.2, "the torso stays together at %d FPS (%.2f rad)" % [roundi(1.0 / dt), worst])
 
 
 func _touch() -> void:

@@ -5,6 +5,8 @@ extends Node3D
 const TORCHES := 6
 const LAND_SPAN := 880.0
 const SECTORS := 8
+## Everything beyond this distance is one painted backdrop, see scenes/bake.gd.
+const NEAR := 60.0
 const SUN := Vector3(0.80, 0.27, -0.54)
 
 var _noise := FastNoiseLite.new()
@@ -20,6 +22,9 @@ var _props: Node3D
 var _time := 0.0
 var _banks: Array[MeshInstance3D] = []
 var _materials := {}
+
+## Set by the bake tool: "far" builds the whole land for the backdrop, "ground" lights the field for its texture.
+static var stage := ""
 
 
 ## x, z, radius, height. Must match kPlatforms in the simulation.
@@ -69,6 +74,10 @@ func _sky() -> void:
 	m.shader = load("res://shaders/sky.gdshader")
 	m.set_shader_parameter("noise", _tex("splat"))
 	m.set_shader_parameter("sun_dir", SUN)
+	if stage == "":
+		m.set_shader_parameter("painted", true)
+		m.set_shader_parameter("west", _tex("backdrop_0"))
+		m.set_shader_parameter("east", _tex("backdrop_1"))
 	var sky := Sky.new()
 	sky.sky_material = m
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
@@ -97,9 +106,6 @@ func _sky() -> void:
 	_sun.look_at_from_position(SUN * 10.0, Vector3.ZERO)
 	_sun.light_color = Color(1.0, 0.74, 0.50)
 	_sun.light_energy = 2.1
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 45.0
-	_sun.directional_shadow_split_1 = 0.28
 	_sun.shadow_opacity = 0.88
 	_sun.shadow_blur = 1.6
 	_sun.shadow_bias = 0.03
@@ -116,10 +122,18 @@ func _sky() -> void:
 func _ground() -> void:
 	var radii: Array[float] = []
 	var r := 0.0
-	while r < 432.0:
+	while r < (NEAR + 3.0 if stage == "" else 432.0):
 		radii.append(r)
 		r += 1.8 if r < 26.0 else r * 0.031
 	var m := ShaderMaterial.new()
+	if stage == "":
+		m.shader = load("res://shaders/field.gdshader")
+		for t: String in ["field_near", "field_wide", "mud_a"]:
+			m.set_shader_parameter(t, _tex(t))
+		_ring([0.0, 8.0, 16.2], 0, 48, 48, m)
+		for k in SECTORS:
+			_ring(radii.slice(9), k * 96 / SECTORS, 96 / SECTORS, 96, m)
+		return
 	m.shader = load("res://shaders/terrain.gdshader")
 	for t: String in ["mud_a", "mud_n", "grass_a", "grass_n", "rock_a", "rock_n", "splat", "land_n"]:
 		m.set_shader_parameter(t, _tex(t))
@@ -164,6 +178,15 @@ func _water() -> void:
 	plane.size = Vector2(900, 900)
 	node.mesh = plane
 	node.position = Vector3(SUN.x, 0, SUN.z) * 420.0 + Vector3(0, -1.7, 0)
+	if stage == "":
+		var disc := CylinderMesh.new()
+		disc.top_radius = NEAR + 2.0
+		disc.bottom_radius = NEAR + 2.0
+		disc.height = 0.01
+		disc.radial_segments = 48
+		disc.cap_bottom = false
+		node.mesh = disc
+		node.position = Vector3(0, -1.7, 0)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/water.gdshader")
@@ -212,6 +235,7 @@ func _put(name: String, at: Vector3, yaw := 0.0, size := 1.0) -> MeshInstance3D:
 	n.position = at
 	n.rotation.y = yaw
 	n.scale = Vector3.ONE * size
+	n.visible = stage != "" or Vector2(at.x, at.z).length() < NEAR
 	add_child(n)
 	return n
 
@@ -431,8 +455,6 @@ func _plants() -> void:
 	var kinds: Array[ArrayMesh] = [_spruce(random), _spruce(random)]
 	var near: Array[Array] = [[], []]
 	var near_tints: Array[Array] = [[], []]
-	var far: Array[Transform3D] = []
-	var far_tints: Array[Color] = []
 	for i in 6600:
 		var a := random.randf() * TAU
 		var r := 31.0 + pow(random.randf(), 0.8) * 270.0
@@ -445,21 +467,17 @@ func _plants() -> void:
 		var h := random.randf_range(8.0, 16.5) * lerpf(1.0, 0.62, smoothstep(30.0, 80.0, at.y))
 		var stand := Transform3D(Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3(h, h, h) * Vector3(random.randf_range(0.9, 1.25), 1, random.randf_range(0.9, 1.25))), at)
 		var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 1.0, 0.72), random.randf()) * random.randf_range(0.65, 1.15)
-		if r < 60.0:
+		if r >= NEAR and stage == "":
+			continue
+		if r < NEAR or stage == "far":
 			near[i % 2].append(stand)
 			near_tints[i % 2].append(tint)
-		else:
-			far.append(stand)
-			far_tints.append(tint)
 	for k in 2:
 		var spots: Array[Transform3D] = []
 		var tints: Array[Color] = []
 		spots.assign(near[k])
 		tints.assign(near_tints[k])
 		_scatter(kinds[k], spots, tints)
-	var card := _crossed(2, 0.25).commit()
-	card.surface_set_material(0, _foliage("pine", {"sway": 0.006, "tint": Color(0.85, 0.9, 0.85)}))
-	_scatter(card, far, far_tints)
 
 	var tuft := _crossed(2, 1.0).commit()
 	tuft.surface_set_material(0, _foliage("tuft", {"sway": 0.20, "gust": 0.30, "root": 0.40}))
@@ -518,6 +536,8 @@ func _pebbles() -> void:
 
 ## Low banks of haze between the field and the slopes. They split the distance into planes.
 func _mist() -> void:
+	if stage != "far":
+		return
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1, 1)
 	var m := StandardMaterial3D.new()
@@ -593,41 +613,46 @@ func _weather() -> void:
 func apply_quality() -> void:
 	var q: int = Settings.values.quality
 	var view := get_viewport()
-	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
-	view.scaling_3d_scale = [0.6, 0.8, 1.0, 1.0][q]
-	_sun.shadow_enabled = true
+	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
+	view.scaling_3d_scale = full_scale()
+	# Shadows are part of the field texture; fighters draw their own, see ground_shadow.gdshader.
+	_sun.shadow_enabled = stage != ""
 	FighterMaterials.outline(q > 0)
-	RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][q], true)
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = [18.0, 22.0, 45.0, 60.0][q]
-	_env.glow_enabled = q > 0
+	_env.glow_enabled = q > 1
 	_snow.visible = q > 0
 	_show_grass(0, true)
 	_show_grass(1, q > 1)
-	for i in _banks.size():
-		_banks[i].visible = q > 1 or (q == 1 and i % 3 == 0)
 	for i in _lights.size():
 		_lights[i].visible = q > 0 or i % 2 == 0
 	for i in _crowd.size():
-		_crowd[i].visible = q > 1 or (q == 1 and i % 2 == 0) or i % 4 == 0
+		_crowd[i].visible = q > 0 or i % 2 == 0
 
 
-## Called when the frame rate is too low: first glow and half the grass go, then torches, then sun shadows.
+## The share of the window's pixels the 3D picture gets. Large windows are capped, or a 4K screen would cost nine times 720p.
+func full_scale() -> float:
+	var q: int = Settings.values.quality
+	var size := Vector2(get_window().size)
+	var budget: float = [0.6e6, 1.3e6, 2.4e6, 9.0e6][q]
+	return clampf(sqrt(budget / maxf(1.0, size.x * size.y)), 0.35, [0.75, 1.0, 1.0, 1.0][q])
+
+
+## Called when the frame rate is too low. The screen pass smooths edges once multisampling goes: without that the fighters look jagged.
 func lighten(step: int) -> void:
 	match step:
 		1:
-			FighterMaterials.outline(false)
-			get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 			_env.glow_enabled = false
 			_show_grass(1, false)
-			for n in _banks:
-				n.visible = false
+			_snow.visible = false
 		2:
 			for i in _lights.size():
 				_lights[i].visible = i % 2 == 0
+			for i in _crowd.size():
+				_crowd[i].visible = i % 2 == 0
 		3:
 			_show_grass(0, false)
-			RenderingServer.directional_shadow_atlas_set_size(1024, true)
+			get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+			# Without multisampling a line thinner than a pixel breaks into black dots.
+			FighterMaterials.outline(false)
 
 
 func _show_grass(layer: int, on: bool) -> void:

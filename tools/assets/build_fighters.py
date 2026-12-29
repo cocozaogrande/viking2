@@ -8,7 +8,9 @@ usage: build_fighters.py <makehuman/makehuman/data> <output dir>
 import json
 import sys
 
+import fast_simplification
 import numpy as np
+from scipy.spatial import cKDTree
 
 from glb import Surface, write_glb
 from shapes import box, grid, lathe, merge, move, rotation, shade, tube
@@ -78,6 +80,11 @@ def smooth_normals(pos, quads):
     return n / (np.linalg.norm(n, axis=1)[:, None] + 1e-12)
 
 
+def drape(p):
+    """Where each point sits in the rest pose. The shader draws folds and hatching along it."""
+    return np.stack([p[:, 0] + 0.7 * p[:, 2], p[:, 1]], 1)
+
+
 class Fighter:
     def __init__(self, spec):
         self.spec = spec
@@ -111,7 +118,7 @@ class Fighter:
         front = near_head & (v[:, 2] > self.at["head"][2] - 0.02)
         # A shorter middle face.
         low = np.clip((eye["L"][1] - 0.01 - v[:, 1]) / 0.02, 0, 1) * self.w[:, ORDER.index("head")]
-        v[:, 1] += (eye["L"][1] - 0.01 - v[:, 1]) * 0.13 * low
+        v[:, 1] += (eye["L"][1] - 0.01 - v[:, 1]) * spec["middle"] * low
         eye, nose, mouth = self.face()
         # Jaw and cheeks.
         t = np.clip((eye["L"][1] - 0.012 - v[:, 1]) / 0.085, 0, 1) * near_head
@@ -232,7 +239,14 @@ class Fighter:
         col = np.broadcast_to(colour, (len(pos), 3))[src]
         col = np.concatenate([col, np.full((len(src), 1), kind)], 1)
         morph = {"shout": self.jaw(pos[src]) * weights[src][:, [ORDER.index("head")]]} if surface == "face" else None
-        self.surface(surface).add(pos[src], nrm[src], np.zeros((len(src), 2)), np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]]), col, j, x / x.sum(1)[:, None], morph)
+        tri = np.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
+        cols = [pos[src], nrm[src], drape(pos[src]), col, j, x / x.sum(1)[:, None]]
+        if surface == "toon" and len(tri) > 200:
+            # Fewer triangles; each new corner takes everything but its place from the nearest old one.
+            slim, tri = fast_simplification.simplify(cols[0].astype(np.float32), tri.astype(np.int32), 1 - self.spec.get("keep", 0.36), agg=3)
+            near = cKDTree(cols[0]).query(slim)[1]
+            cols = [slim.astype(float)] + [k[near] for k in cols[1:]]
+        self.surface(surface).add(cols[0], cols[1], cols[2], tri, cols[3], cols[4], cols[5], morph)
 
     def rigid(self, part, bone, colour, kind=CLOTH, crease=50, normal=None, jaw=False):
         p, n, u, t = shade(part[0], part[2], part[1], crease)
@@ -240,7 +254,7 @@ class Fighter:
             n = normal(p, n)
         w = np.zeros((len(p), 4)); w[:, 0] = 1
         j = np.zeros((len(p), 4), int); j[:, 0] = ORDER.index(bone)
-        self.surface("face" if jaw else "toon").add(p, n, np.zeros((len(p), 2)), t, np.tile((*colour, kind), (len(p), 1)), j, w, {"shout": self.jaw(p)} if jaw else None)
+        self.surface("face" if jaw else "toon").add(p, n, drape(p), t, np.tile((*colour, kind), (len(p), 1)), j, w, {"shout": self.jaw(p)} if jaw else None)
 
     def cloth(self, group, keep, offset, colour, stretch=None):
         """A shell over part of the body. colour: one colour, or a function of the vertex positions."""
@@ -412,6 +426,10 @@ class Fighter:
             blend(nose + [0.043 * s, 0.006, -0.03], (0.024, 0.014, 0.05), base * [1.0, 0.90, 0.87], 0.35)
         under = np.clip((mouth[1] - 0.045 - p[:, 1]) / 0.02, 0, 1)[:, None] * (p[:, 2] < nose[2] - 0.035)[:, None]
         col = col * (1 - 0.22 * under)
+        if self.spec.get("stubble"):
+            jaw = np.clip((nose[1] - 0.012 - p[:, 1] - 0.0 + 0.45 * np.clip(np.abs(p[:, 0]) - 0.03, 0, 1)) / 0.012, 0, 1) * np.clip((p[:, 1] - self.at["neck"][1] - 0.035) / 0.03, 0, 1)
+            jaw *= np.clip((p[:, 2] - self.at["head"][2] - 0.012) / 0.03, 0, 1) * np.clip(np.linalg.norm((p - mouth) / (0.030, 0.011, 0.06), axis=1) - 0.6, 0, 1)
+            col = col * (1 - self.spec["stubble"] * jaw[:, None] * [0.85, 0.90, 0.88])
         if self.spec["ink"]:
             ink = np.array(self.spec["ink"])
             for s in "LR":
@@ -595,13 +613,12 @@ class Fighter:
         side /= np.linalg.norm(side, axis=1)[:, None] + 1e-9
         up = np.cross(side, t)
         rows = []
-        for a in np.linspace(0, 2 * np.pi, 8, endpoint=False):
+        for a in np.linspace(0, 2 * np.pi, 4, endpoint=False):
             rows.append(path + side * (np.cos(a) * w)[:, None] + up * (np.sin(a) * w * thick)[:, None])
         part = grid(np.transpose(rows, (1, 0, 2)), close=True)
         p, _, tri = part
-        fn = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
-        near = np.argmin(((p[tri].mean(1)[:, None] - path[None]) ** 2).sum(-1), 1)
-        if ((p[tri].mean(1) - path[near]) * fn).sum() < 0:
+        q = p[tri] - p.mean(0)
+        if np.einsum("ij,ij->", q[:, 0], np.cross(q[:, 1], q[:, 2])) < 0:  # inside out
             part = (part[0], part[1], tri[:, [0, 2, 1]])
 
         def soft(q, n):  # the lit edge follows the head, not every facet
@@ -649,7 +666,7 @@ class Fighter:
                 u = k / (steps - 1)
                 vel = vel / (np.linalg.norm(vel) + 1e-9) + np.array([0, -fall * (0.4 + u), 0])
                 if pull is not None:
-                    vel += (pull - path[-1]) * 9
+                    vel += (pull - path[-1]) * (9 if style == "topknot" else 4.5)
                 vel /= np.linalg.norm(vel)
                 x = path[-1] + vel * length / (steps - 1)
                 l = np.linalg.norm((x - mid) / shell)
@@ -667,19 +684,37 @@ class Fighter:
             if style == "topknot":
                 if q[1] < ey + 0.045:
                     continue
-                grow(q, knot - q, np.linalg.norm(knot - q) * 1.12, 0.017, 0.0, 7, 1.04, knot, tint)
-            elif style == "swept":
-                vel = d * (0.6 - 0.35 * front) + np.array([1.1 * np.tanh(q[0] * 45) * (0.35 + front), 0.9 * front - 0.3, -2.0 * front - 0.3])
-                grow(q, vel, spec["length"] * rng.uniform(0.8, 1.15), rng.uniform(0.021, 0.027), 0.44, 11, 1.04 + 0.05 * rng.random(), None, tint)
+                grow(q, knot - q, np.linalg.norm(knot - q) * 1.12, 0.0125, 0.0, 7, 1.035 + 0.035 * rng.random(), knot, tint)
+            elif style == "combed":
+                # Combed back from the brow, close to the skull, ends lifting a little at the nape.
+                low_ = np.clip((ey + 0.03 - q[1]) / 0.06, 0, 1)
+                vel = d * 0.22 + np.array([0.10 * np.sign(q[0]), 0.25 * front - 0.35 * (1 - front), -1.0])
+                grow(q, vel, spec["length"] * (1.05 - 0.55 * low_) * rng.uniform(0.75, 1.15), rng.uniform(0.010, 0.0155), 0.20, 7, 1.02 + 0.075 * rng.random(), None, tint)
             else:
                 vel = d * (0.9 - 0.45 * front) + np.array([0.9 * np.tanh(q[0] * 45), 0.6 * front - 0.1, -1.7 * front - 0.25])
-                grow(q, vel, spec["length"] * rng.uniform(0.7, 1.25), rng.uniform(0.021, 0.029), 0.36, 10, 1.05 + 0.10 * rng.random(), None, tint)
-        if style != "topknot":  # fine strands combed back from the brow, over the flat front of the cap
+                grow(q, vel, spec["length"] * rng.uniform(0.7, 1.25), rng.uniform(0.021, 0.029), 0.36, 7, 1.05 + 0.10 * rng.random(), None, tint)
+        if style == "combed":
+            for row, (count, dy, width) in enumerate(((15, 0.0, 0.0075), (13, 0.010, 0.0090), (11, 0.022, 0.0105))):
+                for x in np.linspace(-0.057, 0.057, count) + rng.uniform(-0.002, 0.002, count):
+                    q = np.array([x, ey + 0.051 + dy - 0.30 * max(0, abs(x) - 0.03), 0]); q[2] = self.on_face(q[0], q[1], -0.002)[2]
+                    rise = 0.75 - 6.0 * max(0, abs(x) - 0.02)
+                    behind = mid + np.array([1.5 * x, -0.045 + 0.02 * row, -0.150])
+                    grow(q, np.array([5.0 * x + rng.uniform(-0.12, 0.12), rise, -0.30 - 0.25 * row]), 0.20 * rng.uniform(0.8, 1.1), width, 0.0, 9, 1.05 + 0.02 * row + 0.05 * rng.random(), behind, rng.uniform(0.80, 1.16))
+            # A few loose strands that will not stay back.
+            for x0, sway, long, wide in ((-0.034, -0.75, 0.120, 0.0042), (-0.022, -0.35, 0.095, 0.0034), (0.012, 0.55, 0.080, 0.0032), (0.030, 0.55, 0.128, 0.0046), (0.044, 1.1, 0.100, 0.0034)):
+                q = np.array([x0, ey + 0.058, 0]); q[2] = self.on_face(q[0], q[1], 0.002)[2]
+                vel, path = np.array([sway * 0.5, 0.9, 0.75]), [q]
+                for u in np.linspace(0, 1, 10)[1:]:
+                    vel = vel / np.linalg.norm(vel) + np.array([sway * 0.16 * (1 - 1.7 * u), -0.55, -0.12])
+                    x = path[-1] + vel / np.linalg.norm(vel) * long / 9
+                    path.append(np.array([x[0], x[1], max(x[2], self.on_face(x[0], x[1], 0.008)[2])]))
+                self.lock(path, wide, colour * rng.uniform(1.0, 1.15))
+        elif style != "topknot":  # fine strands combed back from the brow, over the flat front of the cap
             for row, (count, dy, width) in enumerate(((13, 0.0, 0.0085), (11, 0.012, 0.011), (9, 0.026, 0.013))):
                 for x in np.linspace(-0.056, 0.056, count) + rng.uniform(-0.002, 0.002, count):
                     q = np.array([x, ey + 0.051 + dy - 0.30 * max(0, abs(x) - 0.03), 0]); q[2] = self.on_face(q[0], q[1], -0.002)[2]
                     away = np.tanh(x * 40)
-                    grow(q, np.array([0.9 * away, 1.0, 0.10 - 0.25 * row]), spec["length"] * rng.uniform(0.75, 1.0), width, 0.34, 12, 1.05 + 0.03 * row + 0.03 * rng.random(), None, rng.uniform(0.84, 1.16))
+                    grow(q, np.array([0.9 * away, 1.0, 0.10 - 0.25 * row]), spec["length"] * rng.uniform(0.75, 1.0), width, 0.34, 8, 1.05 + 0.03 * row + 0.03 * rng.random(), None, rng.uniform(0.84, 1.16))
         if style == "topknot":
             band = move(tube([(0, 0, 0), (0, 0.022, -0.012)], 0.017, 10), knot + [0, 0.0, -0.004])
             self.rigid(band, "head", spec["trim"], CLOTH, 80)
@@ -700,10 +735,6 @@ class Fighter:
                     x = path[-1] + vel / np.linalg.norm(vel) * long / 8
                     path.append(np.array([x[0], x[1], max(x[2], self.on_face(x[0], x[1], 0.007)[2])]))
                 self.lock(path, 0.0125, colour * rng.uniform(0.95, 1.15))
-        if style == "swept":
-            for s in (-1, 1):  # temple braids
-                self.braid([(s * (0.080 + 0.012 * u), ey + 0.01 - 0.20 * u, mid[2] + 0.03 + 0.02 * u) for u in np.linspace(0, 1, 28)], 0.0095, colour * 1.05)
-
     def braid(self, path, radius, colour, bead=True, jaw=False):
         path = np.asarray(path, float) * [1, 1, 1]
         n = len(path)
@@ -802,7 +833,7 @@ class Fighter:
         for sign, k in ((1, 1.0), (-1, 0.55)):
             col = np.tile([*(np.array(spec["cloak"]) * k), CLOTH], (len(p1), 1))
             col[p1[:, 1] < end + spec["ragged"] + 0.05, :3] = np.array(spec["cloak"]) * k * 0.74
-            self.surface().add(p1 - n1 * (0.004 if sign < 0 else 0), n1 * sign, np.zeros((len(p1), 2)), t1 if sign > 0 else t1[:, [0, 2, 1]], col, j, w)
+            self.surface().add(p1 - n1 * (0.004 if sign < 0 else 0), n1 * sign, drape(p1), t1 if sign > 0 else t1[:, [0, 2, 1]], col, j, w)
         a = np.linspace(0, 2 * np.pi, 30, endpoint=False)
         if spec["cowl"]:
             # A hood pushed back: rolls of cloth around the neck, deep behind it.
@@ -826,9 +857,9 @@ class Fighter:
                     d = np.array([np.sin(b), 0, np.cos(b)])
                     q = np.array([0, neck[1] + y, neck[2] - 0.01]) + d * [(sh + 0.05) * r + 0.03, 0, 0.13 * r + 0.055]
                     vel, path = d + [0, 0.35, 0], [q]
-                    for u in range(6):
-                        vel = vel / np.linalg.norm(vel) + np.array([0, -0.34, 0])
-                        path.append(path[-1] + vel / np.linalg.norm(vel) * long * rng.uniform(0.8, 1.2) / 6)
+                    for u in range(4):
+                        vel = vel / np.linalg.norm(vel) + np.array([0, -0.40, 0])
+                        path.append(path[-1] + vel / np.linalg.norm(vel) * long * rng.uniform(0.8, 1.2) / 4)
                     self.lock(path, 0.024, np.array(spec["mantle"]) * rng.uniform(0.72, 1.15), "chest", 0.5, mid=np.array([0, neck[1] - 0.15, neck[2]]))
         self.rigid(move(lathe([(0.026, 0), (0.026, 0.006), (0.018, 0.011), (0.001, 0.013)], 14, axis="z"), (-0.10, neck[1] - 0.055, neck[2] + 0.125)), "chest", (0.85, 0.64, 0.30), METAL)
 
@@ -932,16 +963,17 @@ def gear():
 MALE = "macrodetails/universal-male-young-"
 SPECS = {
     # The lead: a quick young spear fighter, dark hair tied up, sea-blue cloak, painted cheeks.
-    "kari": dict(height=1.79, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "averagemuscle-averageweight": 0.75, MALE + "maxmuscle-averageweight": 0.25}, seed=11, jaw=0.10, nose=0.30, mark="band", brow_shade=0.42, look=dict(wide=0.0172, up=0.0082, down=0.0056, tilt=0.0016, apart=1.02, iris=0.0074, lash=0.00165, gap=0.0052, arch=0.0054, brow=0.0031, nose=0.92, mouth=0.0175, smirk=0.0006),
-                 skin=(0.92, 0.77, 0.68), hair=(0.34, 0.27, 0.30), iris=(0.85, 0.55, 0.16), paint=(0.16, 0.36, 0.50), ink=None, tunic=(0.80, 0.74, 0.62), trim=(0.82, 0.52, 0.18), vest=(0.45, 0.31, 0.23),
+    "kari": dict(middle=0.08, height=1.79, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "averagemuscle-averageweight": 0.75, MALE + "maxmuscle-averageweight": 0.25}, seed=11, jaw=0.10, nose=0.30, mark="band", brow_shade=0.42, look=dict(wide=0.0172, up=0.0072, down=0.0048, tilt=0.0014, apart=1.02, iris=0.0066, lash=0.00165, gap=0.0052, arch=0.0054, brow=0.0031, nose=0.92, mouth=0.0175, smirk=0.0006),
+                 skin=(0.92, 0.77, 0.68), hair=(0.34, 0.27, 0.30), iris=(0.66, 0.45, 0.22), paint=(0.16, 0.36, 0.50), ink=None, tunic=(0.70, 0.65, 0.55), trim=(0.62, 0.40, 0.20), vest=(0.45, 0.31, 0.23),
                  trousers=(0.28, 0.29, 0.34), wraps=(0.66, 0.60, 0.50), shoes=(0.30, 0.18, 0.12), bracers=(0.40, 0.23, 0.15), belt=(0.44, 0.22, 0.12), tunic_hem=0.24, baggy=0.030, beard=0, sleeves=True,
-                 cloak=(0.17, 0.37, 0.46), cloak_hem=-0.12, ragged=0.10, cowl=True, mantle=None, style="topknot", length=0.1, gap=0.019),
-    "eirik": dict(height=1.83, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "maxmuscle-averageweight": 0.5, MALE + "averagemuscle-averageweight": 0.5}, seed=7, jaw=0.09, nose=0.26, mark="nick", brow_shade=0.50, look=dict(wide=0.0170, up=0.0086, down=0.0060, tilt=0.0003, apart=1.02, iris=0.0074, lash=0.00140, gap=0.0066, arch=0.0050, brow=0.0030, nose=1.0, mouth=0.0190, smirk=0.0),
-                  skin=(0.94, 0.80, 0.72), hair=(0.80, 0.68, 0.48), iris=(0.22, 0.50, 0.78), paint=None, ink=None, tunic=(0.20, 0.31, 0.50), trim=(0.85, 0.72, 0.42), vest=(0.45, 0.47, 0.52),
-                  trousers=(0.34, 0.27, 0.22), wraps=(0.62, 0.55, 0.42), shoes=(0.27, 0.17, 0.11), bracers=(0.45, 0.28, 0.16), belt=(0.36, 0.19, 0.10), tunic_hem=0.17, baggy=0.014, beard=0, sleeves=True,
-                  cloak=(0.62, 0.56, 0.46), cloak_hem=0.02, ragged=0.0, cowl=False, mantle=(0.70, 0.66, 0.60), style="swept", length=0.21, gap=0.023),
-    "torvald": dict(height=1.94, targets={"macrodetails/caucasian-male-young": 0.8, "macrodetails/caucasian-male-old": 0.2, MALE + "maxmuscle-maxweight": 0.12, MALE + "maxmuscle-averageweight": 0.88}, seed=3, jaw=0.0, nose=0.12, mark="scar", brow_shade=0.55, look=dict(wide=0.0160, up=0.0060, down=0.0046, tilt=0.0004, apart=1.02, iris=0.0060, lash=0.00150, gap=0.0044, arch=0.0040, brow=0.0038, nose=1.30, mouth=0.0200, smirk=0.0),
-                    skin=(0.87, 0.69, 0.59), hair=(0.57, 0.37, 0.26), iris=(0.35, 0.60, 0.40), paint=None, ink=(0.16, 0.24, 0.32), tunic=(0.50, 0.12, 0.11), trim=(0.20, 0.15, 0.14), vest=(0.38, 0.29, 0.24),
+                 cloak=(0.22, 0.34, 0.40), cloak_hem=-0.12, ragged=0.10, cowl=True, mantle=None, style="topknot", length=0.1, gap=0.019),
+    # A weathered young shield fighter: ash-blond hair combed back, stubble, undyed wool and leather.
+    "eirik": dict(middle=0.02, stubble=0.10, height=1.83, targets={"macrodetails/caucasian-male-young": 1.0, MALE + "maxmuscle-averageweight": 0.45, MALE + "averagemuscle-averageweight": 0.55}, seed=7, jaw=0.05, nose=0.22, mark="nick", brow_shade=0.52, look=dict(wide=0.0162, up=0.0060, down=0.0040, tilt=0.0005, apart=1.02, iris=0.0058, lash=0.00150, gap=0.0046, arch=0.0034, brow=0.0032, nose=1.08, mouth=0.0195, smirk=0.0),
+                  skin=(0.88, 0.75, 0.67), hair=(0.76, 0.63, 0.42), iris=(0.40, 0.44, 0.46), paint=None, ink=None, tunic=(0.33, 0.37, 0.42), trim=(0.60, 0.50, 0.34), vest=(0.37, 0.28, 0.21),
+                  trousers=(0.30, 0.27, 0.25), wraps=(0.52, 0.46, 0.37), shoes=(0.24, 0.16, 0.11), bracers=(0.36, 0.23, 0.15), belt=(0.29, 0.17, 0.10), tunic_hem=0.17, baggy=0.020, beard=0, sleeves=True,
+                  cloak=(0.47, 0.41, 0.33), cloak_hem=-0.02, ragged=0.07, cowl=True, mantle=None, style="combed", length=0.17, gap=0.0165),
+    "torvald": dict(middle=0.05, height=1.94, targets={"macrodetails/caucasian-male-young": 0.8, "macrodetails/caucasian-male-old": 0.2, MALE + "maxmuscle-maxweight": 0.12, MALE + "maxmuscle-averageweight": 0.88}, seed=3, jaw=0.0, nose=0.12, mark="scar", brow_shade=0.55, look=dict(wide=0.0160, up=0.0060, down=0.0046, tilt=0.0004, apart=1.02, iris=0.0060, lash=0.00150, gap=0.0044, arch=0.0040, brow=0.0038, nose=1.30, mouth=0.0200, smirk=0.0),
+                    skin=(0.87, 0.69, 0.59), hair=(0.57, 0.37, 0.26), iris=(0.35, 0.60, 0.40), paint=None, ink=(0.16, 0.24, 0.32), tunic=(0.43, 0.17, 0.14), trim=(0.20, 0.15, 0.14), vest=(0.38, 0.29, 0.24),
                     trousers=(0.33, 0.29, 0.28), wraps=(0.48, 0.38, 0.28), shoes=(0.22, 0.13, 0.09), bracers=(0.34, 0.20, 0.13), belt=(0.26, 0.14, 0.09), tunic_hem=0.12, baggy=0.012, beard=0.085, sleeves=False,
                     cloak=(0.32, 0.27, 0.27), cloak_hem=0.06, ragged=0.05, cowl=False, mantle=(0.36, 0.27, 0.23), style="wild", length=0.20, gap=0.024),
 }

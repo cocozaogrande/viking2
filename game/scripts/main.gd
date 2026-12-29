@@ -120,6 +120,7 @@ func _ready() -> void:
 	menus.rematch.connect(func() -> void: begin(mode, warrior))
 	menus.leave.connect(attract)
 	Settings.changed.connect(_apply_settings)
+	get_window().size_changed.connect(_fit_window)
 	_apply_settings()
 	attract()
 	menus.close()
@@ -128,6 +129,7 @@ func _ready() -> void:
 	curtain.queue_free()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.gameReady && window.gameReady()")
+		_warn_software()
 
 
 func _seat_crowd() -> void:
@@ -203,6 +205,7 @@ func _pose_fighter(v: FighterView, i: int, cheer: bool) -> void:
 func _apply_settings() -> void:
 	duel.camera_options(Settings.values.shake)
 	_auto_scale = 1.0
+	_auto_step = 0
 
 
 # ---- flow
@@ -768,7 +771,9 @@ func _feedback(dt: float) -> void:
 	if glare > 0.3:
 		m.set_shader_parameter("sun_at", camera.unproject_position(camera.global_position + Arena.SUN * 100.0) / get_viewport().get_visible_rect().size)
 	m.set_shader_parameter("flash", _flash)
-	_screen.visible = Settings.values.quality > 0 or hurt > 0.0 or _flash.a > 0.0
+	var plain := get_viewport().msaa_3d == Viewport.MSAA_DISABLED
+	m.set_shader_parameter("smooth_edges", plain)
+	_screen.visible = plain or Settings.values.quality > 0 or hurt > 0.0 or _flash.a > 0.0
 	if phase == Phase.FIGHT:
 		Sfx.set_heat(1.0 if me.hp < 35.0 or _state[1].hp < 35.0 or me.berserk > 0 or _state[1].berserk > 0 else 0.78)
 	hud.prompt = ""
@@ -944,7 +949,33 @@ func _wire(a: Vector3, b: Vector3, r: float, color: Color) -> void:
 			_debug_mesh.surface_add_vertex(v)
 
 
-## Lowers the 3D resolution when the machine cannot keep up, never below half.
+func _fit_window() -> void:
+	get_viewport().scaling_3d_scale = arena.full_scale() * _auto_scale
+
+
+## A browser without graphics acceleration draws everything on the processor. No setting of ours helps then, so say it.
+func _warn_software() -> void:
+	var slow: Variant = JavaScriptBridge.eval("""(() => {
+		const gl = document.createElement('canvas').getContext('webgl');
+		const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+		const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+		if (!/swiftshader|llvmpipe|software|basic render/i.test(name)) return 0;
+		const note = document.createElement('div');
+		note.textContent = %s;
+		note.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:#5a1d14;color:#fff;font:16px sans-serif;text-align:center;cursor:pointer;z-index:9;opacity:.95';
+		note.onclick = () => { note.remove(); document.querySelector('canvas').focus(); };
+		document.body.append(note);
+		return 1;
+	})()""" % JSON.stringify(tr("WARN_SOFTWARE")))
+	if slow:
+		while _auto_step < 3:
+			_auto_step += 1
+			arena.lighten(_auto_step)
+		_auto_scale = 0.6
+		_fit_window()
+
+
+## Lowers the 3D resolution when the machine cannot keep up, never below 0.6 of the full one.
 func _watch_performance(dt: float) -> void:
 	if dt > 0.5:
 		return
@@ -955,10 +986,9 @@ func _watch_performance(dt: float) -> void:
 	var mean := _frame_time / _frames
 	_frame_time = 0.0
 	_frames = 0
-	if mean > 1.0 / 48.0 and not auto_play and (_auto_step < 3 or _auto_scale > 0.5):
+	if mean > 1.0 / 48.0 and not auto_play and (_auto_step < 3 or _auto_scale > 0.6):
 		if _auto_step < 3:
 			_auto_step += 1
 			arena.lighten(_auto_step)
-		if _auto_scale > 0.5:
-			_auto_scale = maxf(0.5, _auto_scale - 0.12)
-		get_viewport().scaling_3d_scale = minf(get_viewport().scaling_3d_scale, _auto_scale)
+		_auto_scale = maxf(0.6, _auto_scale - (0.08 if mean < 1.0 / 30.0 else 0.2))
+		_fit_window()

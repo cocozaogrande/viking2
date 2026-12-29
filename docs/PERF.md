@@ -39,3 +39,19 @@ Each fighter is one surface with one material and vertex colours, plus an outlin
 2 MB each. Same six places, medium quality, software renderer: 290,000-432,000 primitives, 89-179 draw calls, 168-205 ms per frame.
 Time per frame is about the same as before here; fighters are no longer the main cost, the scenery is. Medium now has 2x MSAA, dropped
 together with the outline when the frame rate stays low. Real frame rates are still not measured.
+
+## Fifth pass: 14 FPS reported on a real machine
+
+`game/scenes/cost.tscn -- <quality>` hides one part at a time and prints what each costs. It showed two causes: the two fighters were
+336,000 of 429,000 primitives (each triangle drawn for colour, outline, sun and shadow map), and the ground shader took about half the time.
+
+- Everything beyond 60 m is a painted backdrop, and the light and shadows on the field are in its textures. `tools/assets/bake_scenery.sh`
+  renders both; run it again after changing the land, trees, props or sun.
+- No shadow maps while playing. Fighters press their own mesh onto the ground (`ground_shadow.gdshader`).
+- Fighters have about half the triangles (`fast_simplification` in `build_fighters.py`).
+- The 3D picture has a pixel budget per quality level, so a 4K window does not cost nine times 720p.
+- When frames stay slow, multisampling (over half of what is left in software) gives way to a filter in the screen pass, the
+  outline goes (thinner than a pixel, it broke into dots), and the resolution stops at 0.6.
+- A browser without graphics acceleration gets a notice.
+
+Real frame rates are still not measured here.

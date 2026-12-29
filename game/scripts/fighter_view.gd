@@ -114,6 +114,7 @@ var _torso := Vector2(0.2, 0.15)
 var _elbow := {}
 var _free := 0.0
 var _depth := {}
+var _ease := 1.0  # share of the way an elbow moves in this frame
 var _hang := 0.0  # seconds since the feet left the ground
 var _cloak := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
 var _cloak_speed := [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
@@ -122,6 +123,7 @@ var _last_vel := Vector3.ZERO
 # The face: how much of each expression shows now.
 const MOODS := ["blink", "anger", "pain", "shout"]
 var _face: MeshInstance3D
+var _parts: Array[MeshInstance3D] = []
 var _mood := [0.0, 0.3, 0.0, 0.0]
 var _next_blink := 1.5
 
@@ -138,7 +140,7 @@ func setup(duel: SkjaldDuel, id: String) -> void:
 		_dress(mesh)
 		if mesh.get_blend_shape_count() > 0:
 			_face = mesh
-		mesh.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 5, 6))
+		mesh.custom_aabb = AABB(Vector3(-6, -3, -6), Vector3(12, 8, 12))
 	var gear: Node3D = load("res://assets/gear.glb").instantiate()
 	weapon = _take(gear, weapon_name)
 	if weapon_name == "sword":
@@ -175,6 +177,7 @@ static func _v(a: Array) -> Vector3:
 
 
 func _dress(mesh: MeshInstance3D) -> void:
+	_parts.append(mesh)
 	for i in mesh.mesh.get_surface_count():
 		var source := mesh.mesh.surface_get_material(i)
 		mesh.set_surface_override_material(i, FighterMaterials.get_material(source.resource_name, fighter_id))
@@ -249,14 +252,21 @@ func update_view(s: Dictionary, foe: Dictionary, dt: float, over: bool) -> void:
 	_blend = minf(1.0, _blend + dt * 6.0)
 	_shown = _shown.mixed(target, 1.0 - exp(-dt * speed))
 
-	_flinch_speed += (-_flinch * 190.0 - _flinch_speed * 17.0) * dt
-	_flinch += _flinch_speed * dt
+	# In short steps: with one step per frame the spring blew up below about 12 FPS and threw the torso around.
+	var steps := ceili(dt / (1.0 / 120.0))
+	for i in steps:
+		_flinch_speed += (-_flinch * 190.0 - _flinch_speed * 17.0) * dt / steps
+		_flinch += _flinch_speed * dt / steps
+	_flinch = _flinch.limit_length(0.45)
 	_recoil = move_toward(_recoil, 0.0, dt * 5.0)
 	if _hang > 0.0:
 		_hang -= dt
 	if s.pos.y > s.floor + 0.25:
 		_hang = 0.22
 	_solve(_shown, s, dt)
+	for n in _parts:
+		n.set_instance_shader_parameter("floor_y", s.floor)
+		n.set_instance_shader_parameter("reach", 1.0 if s.floor < 0.5 else 0.35)
 	_express(s, over, dt)
 
 
@@ -900,6 +910,11 @@ func _step_feet(p: Pose, s: Dictionary, dt: float) -> Array[Vector3]:
 				f.from = f.at
 				f.t = 0.0
 				f.span = span
+		elif f.t >= 1.0 and off > 0.40 and p.planted > 0.5:
+			# Left too far behind: a quick step now, or the body would sink into a split.
+			f.from = f.at
+			f.t = 0.0
+			f.span = 0.10
 		if f.t < 1.0:
 			f.t = minf(1.0, f.t + dt / f.span)
 			f.to = lead if f.t < 0.7 else f.to
@@ -1049,7 +1064,12 @@ func _clear(at: Vector3, chest: Basis, side: float) -> Vector3:
 func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest: Basis) -> Vector3:
 	var out := 1.0 if side == "L" else -1.0
 	var clav := "clavicle." + side
-	_place(clav, chest, _child(clav, "chest"))
+	# The shoulder girdle follows a raised or far reaching arm, or the sleeve would fold at the armpit.
+	var rest_out := chest * Vector3(out, -0.25, 0.05).normalized()
+	var toward := (grip - _child("upperarm." + side, "chest")).normalized()
+	var raise_ := 0.10 + 0.34 * smoothstep(-0.1, 0.9, (chest.inverse() * toward).y)
+	var girdle := Basis.IDENTITY.slerp(_aim(rest_out, toward), raise_) * chest
+	_place(clav, girdle, _child(clav, "chest"))
 	var shoulder := _child("upperarm." + side, clav)
 	# Shoulders follow far reaches a little instead of leaving a straight, locked arm.
 	var hint := along_hint if along_hint != Vector3.ZERO else (grip - shoulder - chest * Vector3(out * 0.25, -0.25, -0.1))
@@ -1060,7 +1080,7 @@ func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest
 	var over := (hand.origin - shoulder).length() - reach * 0.93
 	if over > 0.0:
 		var shift := (hand.origin - shoulder).normalized() * minf(over, 0.09)
-		_global[clav] = Transform3D(chest, _global[clav].origin + shift)
+		_global[clav] = Transform3D(girdle, _global[clav].origin + shift)
 		shoulder += shift
 	# Swing the elbow around the line from shoulder to hand until the arm is clear of the body.
 	var dir := (hand.origin - shoulder).normalized()
@@ -1075,12 +1095,12 @@ func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest
 		var elbow: Vector3 = shoulder + dir * (l.a * cosine) + bend * (l.a * sqrt(1.0 - cosine * cosine))
 		var cost: float = absf(turn) * 0.03 + _inside(elbow, chest, 1.12) * 2.0 + _inside(elbow.lerp(hand.origin, 0.5), chest, 1.12) * 2.0 \
 			+ _inside(elbow.lerp(shoulder, 0.35), chest, 0.95)
+		if _elbow.has(side):
+			cost += (1.0 - bend.dot(_elbow[side])) * 0.05  # stay with the last choice rather than flip between two
 		if cost < best:
 			best = cost
 			pole = bend
-		if turn == 0.0 and cost <= 0.0:
-			break
-	_elbow[side] = pole if not _elbow.has(side) else (_elbow[side] as Vector3).lerp(pole, 0.35)
+	_elbow[side] = pole if not _elbow.has(side) else (_elbow[side] as Vector3).slerp(pole, _ease) if (_elbow[side] as Vector3).dot(pole) > -0.9 else pole
 	if (_elbow[side] as Vector3).length() < 0.2:
 		_elbow[side] = pole
 	var end := _limb("upperarm." + side, "forearm." + side, shoulder, hand.origin, _elbow[side], chest)
@@ -1088,6 +1108,13 @@ func _arm(side: String, grip: Vector3, axis: Vector3, along_hint: Vector3, chest
 	_depth["forearm." + side] = _inside((_global["forearm." + side] as Transform3D).origin, chest, 1.0)
 	hand.origin = end
 	_place("hand." + side, hand.basis, end)
+	# The forearm takes half of the wrist's twist, as the two bones in it do. Otherwise the sleeve is wrung at the cuff.
+	var fore: Transform3D = _global["forearm." + side]
+	var turn_ := (fore.basis.inverse() * hand.basis).orthonormalized().get_rotation_quaternion()
+	var axis_: Vector3 = l.db
+	var twist := Quaternion(axis_.x * axis_.dot(Vector3(turn_.x, turn_.y, turn_.z)), axis_.y * axis_.dot(Vector3(turn_.x, turn_.y, turn_.z)), axis_.z * axis_.dot(Vector3(turn_.x, turn_.y, turn_.z)), turn_.w)
+	if twist.length_squared() > 0.01:
+		_global["forearm." + side] = Transform3D(fore.basis * Basis(Quaternion.IDENTITY.slerp(twist.normalized(), 0.5)), fore.origin)
 	return end + hand.basis * (_grip[side].offset as Vector3)
 
 
@@ -1097,15 +1124,17 @@ func _swing_cloak(s: Dictionary, chest: Basis, dt: float) -> void:
 	var vel: Vector3 = inv * (s.vel + (s.dodge_dir * 9.0 if s.state == "Dodge" and s.frame < 14.0 else Vector3.ZERO) + (basis.z * 9.0 if s.state == "Charge" else Vector3.ZERO))
 	var gust := sin(_time * 1.3) * 0.05 + sin(_time * 3.1 + 1.0) * 0.03
 	var lean := chest.get_euler().x
-	var step := minf(dt, 1.0 / 30.0)
+	var steps := ceili(dt * 60.0)
+	var step := dt / maxi(1, steps)
 	var frame := chest
 	for i in 3:
 		var k := (i + 1) / 3.0
 		var goal := Vector2(clampf(vel.z * 0.10 + vel.y * -0.05, -0.15, 1.25) * (0.75 + 0.25 * k) + 0.05 + gust * k, clampf(vel.x * 0.05, -0.5, 0.5) * k)
 		var x: Vector2 = _cloak[i]
 		var speed: Vector2 = _cloak_speed[i]
-		speed += ((goal - x) * (90.0 - 45.0 * k) - speed * (11.0 - 4.0 * k)) * step
-		x += speed * step
+		for n in steps:
+			speed += ((goal - x) * (90.0 - 45.0 * k) - speed * (11.0 - 4.0 * k)) * step
+			x += speed * step
 		# It cannot pass through the back or the legs.
 		x.x = maxf(x.x, -0.02)
 		_cloak[i] = x
@@ -1120,9 +1149,26 @@ func _solve(p: Pose, s: Dictionary, dt: float) -> void:
 	var hips_rot := p.hips_rot + Vector3(_flinch.x * 0.2, _flinch.y * 0.2, 0)
 	var chest_rot := p.chest_rot + Vector3(_flinch.x, _flinch.y, _flinch.z * 0.6)
 	chest_rot.x -= _recoil * 0.3
+	# A spine turns so far and no farther; beyond that the hips have to come along.
+	hips_rot.y += maxf(0.0, absf(chest_rot.y - hips_rot.y) - 0.75) * signf(chest_rot.y - hips_rot.y)
+	hips_rot.x += maxf(0.0, absf(chest_rot.x - hips_rot.x) - 0.65) * signf(chest_rot.x - hips_rot.x) * 0.6
+	_ease = 1.0 - exp(-dt * 26.0)
 	var hips_at: Vector3 = _rest["hips"] + p.hips
 
 	var hips := _euler(hips_rot)
+	# A lunge goes only so deep. A foot still farther away is on its toes and gets pulled along.
+	var floor_hips := hips_at.y - 0.13
+	for i in 2:
+		var side: String = ["L", "R"][i]
+		var l: Dictionary = _limbs["thigh." + side]
+		var root: Vector3 = Vector3(hips_at.x, floor_hips, hips_at.z) + hips * (_rest["thigh." + side] - _rest["hips"])
+		var down: float = root.y - feet[i].y - _rest["foot." + side].y
+		var reach: float = (l.a + l.b) * 0.98
+		var most := sqrt(maxf(0.01, reach * reach - down * down))
+		var away := Vector2(feet[i].x - root.x, feet[i].z - root.z)
+		if away.length() > most:
+			away = away.normalized() * most
+			feet[i] = Vector3(root.x + away.x, feet[i].y, root.z + away.y)
 	# Keep the pelvis low enough that neither leg over-stretches.
 	for i in 2:
 		var side: String = ["L", "R"][i]

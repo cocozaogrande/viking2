@@ -159,3 +159,4 @@ Engine: Godot Engine (MIT licence)
 Fonts: Metamorphous and Alegreya Sans (OFL licence)
 
 Placeholder voices, made by synthesis."
+WARN_SOFTWARE,"Seu navegador está sem aceleração de hardware, por isso o jogo fica lento. Ative em Configurações > Sistema > Usar aceleração gráfica e reinicie o navegador. (clique para fechar)","Your browser has no hardware acceleration, so the game runs slowly. Turn it on in Settings > System > Use graphics acceleration and restart the browser. (click to close)"

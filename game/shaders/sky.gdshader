@@ -1,8 +1,10 @@
 shader_type sky;
-render_mode use_quarter_res_pass;
 
 // Low sun over the fjord. Warmth gathers around the sun, the opposite horizon keeps a dusky pink band.
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
+uniform bool painted = false;
+uniform sampler2D west : source_color, repeat_disable, filter_linear;
+uniform sampler2D east : source_color, repeat_disable, filter_linear;
 uniform vec3 sun_dir = vec3(0.8, 0.2, -0.5);
 
 float cloud(vec2 uv) {
@@ -11,6 +13,13 @@ float cloud(vec2 uv) {
 
 void sky() {
 	vec3 d = EYEDIR;
+	if (painted && !AT_CUBEMAP_PASS) {
+		// The backdrop: rows are packed toward the horizon, each half has a margin of 4 of its 4096 columns. See tools/assets/pack_bake.py.
+		float turn = atan(d.x, d.z) / TAU + 0.5;
+		float row = 1.0 - pow(clamp((degrees(asin(clamp(d.y, -1.0, 1.0))) + 8.0) / 98.0, 0.0, 1.0), 0.7);
+		float column = (fract(turn * 2.0) * 4088.0 + 4.0) / 4096.0;
+		COLOR = 2.0 * (turn < 0.5 ? textureLod(west, vec2(column, row), 0.0) : textureLod(east, vec2(column, row), 0.0)).rgb;
+	} else {
 	vec3 l = normalize(sun_dir);
 	float mu = dot(d, l);
 	float sun = max(mu, 0.0);
@@ -40,4 +49,5 @@ void sky() {
 		col = mix(col, glow, veil * 0.14);
 	}
 	COLOR = col;
+	}
 }

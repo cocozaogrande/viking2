@@ -9,6 +9,31 @@ uniform vec2 sun_at = vec2(0.5);
 uniform float rays = 0.0;
 uniform vec2 centre = vec2(0.5, 0.45);
 
+uniform bool smooth_edges = false;  // stands in for multisampling on slow machines
+
+float luma(vec2 uv) {
+	return dot(texture(screen, uv).rgb, vec3(0.3, 0.59, 0.11));
+}
+
+vec3 smoothed(vec2 uv, vec2 px) {
+	float nw = luma(uv + vec2(-0.5, -0.5) * px);
+	float ne = luma(uv + vec2(0.5, -0.5) * px);
+	float sw = luma(uv + vec2(-0.5, 0.5) * px);
+	float se = luma(uv + vec2(0.5, 0.5) * px);
+	float low = min(min(nw, ne), min(sw, se));
+	float high = max(max(nw, ne), max(sw, se));
+	if (high - low < max(0.035, high * 0.12)) {
+		return texture(screen, uv).rgb;
+	}
+	// Blend along the edge, not across it.
+	vec2 way = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+	way = clamp(way / (min(abs(way.x), abs(way.y)) + 0.03), vec2(-6.0), vec2(6.0)) * px;
+	vec3 a = 0.5 * (texture(screen, uv - way / 6.0).rgb + texture(screen, uv + way / 6.0).rgb);
+	vec3 b = a * 0.5 + 0.25 * (texture(screen, uv - way * 0.5).rgb + texture(screen, uv + way * 0.5).rgb);
+	float l = dot(b, vec3(0.3, 0.59, 0.11));
+	return l < low || l > high ? a : b;
+}
+
 void fragment() {
 	vec2 d = SCREEN_UV - centre;
 	vec3 c = vec3(0.0);
@@ -18,7 +43,7 @@ void fragment() {
 		}
 		c /= 6.0;
 	} else {
-		c = texture(screen, SCREEN_UV).rgb;
+		c = smooth_edges ? smoothed(SCREEN_UV, SCREEN_PIXEL_SIZE) : texture(screen, SCREEN_UV).rgb;
 	}
 	if (rays > 0.01) {
 		// Light bleeding past ridges, trees and fighters, toward the viewer.
